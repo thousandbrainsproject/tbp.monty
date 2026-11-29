@@ -10,13 +10,12 @@
 
 import logging
 
-from torch_geometric.data import Data
-
 from tbp.monty.frameworks.models.graph_matching import GraphMemory
 from tbp.monty.frameworks.models.object_model import (
     GridObjectModel,
     GridTooSmallError,
 )
+from tbp.monty.frameworks.utils.object_model_utils import NumpyGraph
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +107,7 @@ class EvidenceGraphMemory(GraphMemory):
                 logger.info("Grid too small for given locations. Not adding to memory.")
 
     def _initialize_model_with_graph(
-        self, graph_id: str, graph: Data, input_channel: str
+        self, graph_id: str, graph: NumpyGraph, input_channel: str
     ) -> GridObjectModel:
         model = GridObjectModel(
             object_id=graph_id,
