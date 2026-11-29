@@ -482,20 +482,22 @@ class FeatureAtLocationBuffer:
         Raises:
             TypeError: If the attribute value is GazeDirection.
         """
-        if isinstance(attr_value, (int, float, bool)):
-            attr_shape = 1
-        else:
-            if isinstance(attr_value, np.ndarray):
+        match attr_value:
+            case int() | float() | bool():
+                attr_shape = 1
+            case np.ndarray():
                 # Store all features as flat list so we can easily concatenate them and
                 # perform matrix operations on them.
                 attr_value = attr_value.flatten()
-            elif isinstance(attr_value, (SurfacePoseVectors, OrientationMatrix)):
+                attr_shape = len(attr_value)
+            case SurfacePoseVectors() | OrientationMatrix():
                 self.pose_vector_types[input_channel] = type(attr_value)
                 attr_value = attr_value.flatten()
-            elif isinstance(attr_value, GazeDirection):
+                attr_shape = len(attr_value)
+            case GazeDirection():
                 raise TypeError("GazeDirection is not supported as a buffer feature.")
-
-            attr_shape = len(attr_value)
+            case _:
+                attr_shape = len(attr_value)
 
         if attr_name not in self.features[input_channel]:
             # If the feature is not stored in buffer yet (i.e. when
