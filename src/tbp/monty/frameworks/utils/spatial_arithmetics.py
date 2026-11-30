@@ -17,7 +17,7 @@ import numpy as np
 import numpy.typing as npt
 from numpy.typing import ArrayLike
 
-from tbp.monty.geometry import GazeDirection, Rotation, SurfacePoseVectors
+from tbp.monty.geometry import Rotation, SurfacePoseVectors
 from tbp.monty.math import DEFAULT_TOLERANCE
 
 logger = logging.getLogger(__name__)
@@ -492,14 +492,7 @@ def batch_rotate_pose_vectors(
 
     Returns:
         (N, 3, 3) of original pose vectors rotated by every rotation.
-
-    Raises:
-        TypeError: If the pose vectors represent GazeDirection.
     """
-    match pose_vectors:
-        case GazeDirection():
-            raise TypeError("GazeDirection type is not supported for rotation.")
-
     # Transpose pose vectors so each vector is a column (otherwise .dot matmul
     # produces slightly different results)
     rotated_pv = rotations.dot(pose_vectors.value.T)
@@ -519,15 +512,8 @@ def rotate_pose_vectors(
 
     Returns:
         Original features but with the pose_vectors rotated.
-
-    Raises:
-        TypeError: If the pose vectors represent GazeDirection.
     """
-    match pose_vectors:
-        case GazeDirection():
-            raise TypeError("GazeDirection type is not supported for rotation.")
-        case _:
-            return SurfacePoseVectors(rotation.apply(pose_vectors.value))
+    return SurfacePoseVectors(rotation.apply(pose_vectors.value))
 
 
 def rotate_multiple_pose_vectors(
