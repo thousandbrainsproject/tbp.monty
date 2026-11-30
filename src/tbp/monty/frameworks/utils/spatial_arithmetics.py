@@ -17,7 +17,7 @@ import numpy as np
 import numpy.typing as npt
 from numpy.typing import ArrayLike
 
-from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
 from tbp.monty.math import DEFAULT_TOLERANCE
 
 logger = logging.getLogger(__name__)
@@ -482,12 +482,13 @@ def pose_is_new(all_poses, new_pose, similarity_th) -> bool:
 
 
 def batch_rotate_pose_vectors(
-    pose_vectors: SurfacePoseVectors, rotations: npt.NDArray[np.float64]
+    pose_vectors: SurfacePoseVectors | OrientationMatrix,
+    rotations: npt.NDArray[np.float64],
 ) -> npt.NDArray[np.float64]:
     """Rotate pose vectors given multiple rotation matrices in (N, 3, 3) numpy array.
 
     Args:
-        pose_vectors: Pose vectors to rotate.
+        pose_vectors: Surface pose vectors or object orientation to rotate.
         rotations: (N, 3, 3) numpy array of rotation matrices.
 
     Returns:
