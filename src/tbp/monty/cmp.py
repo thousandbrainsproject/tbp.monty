@@ -129,9 +129,13 @@ class Message:
         if rotation is not None:
             pose_vectors = self.morphological_features["pose_vectors"]
             match pose_vectors:
-                case SurfacePoseVectors() | OrientationMatrix():
-                    self.morphological_features["pose_vectors"] = type(pose_vectors)(
-                        np.dot(rotation, pose_vectors.value)
+                case SurfacePoseVectors(value=vectors):
+                    self.morphological_features["pose_vectors"] = SurfacePoseVectors(
+                        np.dot(rotation, vectors)
+                    )
+                case OrientationMatrix(value=matrix):
+                    self.morphological_features["pose_vectors"] = OrientationMatrix(
+                        np.dot(rotation, matrix)
                     )
                 case _:
                     raise TypeError(f"Cannot transform {type(pose_vectors).__name__}")
