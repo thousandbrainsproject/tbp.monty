@@ -135,7 +135,7 @@ mkdir -p ~/tbp/data/mujoco/objects/ycb
 
 cd ~/tbp/data/mujoco/objects/ycb
 
-curl -L https://tbp-data-public-5e789bd48e75350c.s3.us-east-2.amazonaws.com/tbp.monty/ycb_objects_1.0.tgz | tar -xvf -
+curl -L https://tbp-data-public-5e789bd48e75350c.s3.us-east-2.amazonaws.com/tbp.monty/ycb_objects_1.0.tgz | tar -xzf -
 ```
 ```shell zip
 mkdir -p ~/tbp/data/mujoco/objects/ycb
