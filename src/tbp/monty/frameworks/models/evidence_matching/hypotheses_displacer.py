@@ -290,9 +290,9 @@ class DefaultHypothesesDisplacer:
                     surface_normals=rotated_pose_vectors[:, 0, :],
                     curvature=get_relevant_curvature(channel_features),
                 )
-            case pose_vectors:
+            case unsupported:
                 raise TypeError(
-                    f"Can't calculate evidence for pose type {type(pose_vectors)}"
+                    f"Can't calculate evidence for pose type {type(unsupported)}"
                 )
 
         # shape=(H, K)
@@ -322,10 +322,8 @@ class DefaultHypothesesDisplacer:
                     rotated_pose_vectors,
                     new_pos_features,
                 )
-            case pose_vectors:
-                raise TypeError(
-                    f"Cannot compute evidence for type {type(pose_vectors)}"
-                )
+            case unsupported:
+                raise TypeError(f"Cannot compute evidence for type {type(unsupported)}")
         # Set the evidences which are too far away to -1
         radius_evidence[mask] = -1
         # If a node is too far away, weight the negative evidence fully (*1). This
