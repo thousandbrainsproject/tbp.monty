@@ -76,18 +76,10 @@ class RecognitionResult:
 
 
 class StepType(Enum):
-    MATCHING = "matching"
-    EXPLORING = "exploring"
+    """Represents the type of step Monty is currently taking."""
 
-    @staticmethod
-    def from_string(value: str) -> StepType:
-        match value:
-            case "matching_step":
-                return StepType.MATCHING
-            case "exploratory_step":
-                return StepType.EXPLORING
-            case _:
-                raise ValueError(f"Unknown step type: {value}")
+    MATCHING = "matching_step"
+    EXPLORING = "exploratory_step"
 
 
 class RecognitionStrategy(Protocol):
@@ -400,7 +392,7 @@ class StepLimit(RecognitionStrategy):
 
 
 class MatchCriteria(RecognitionStrategy):
-    """The `model.learning_modules` meet the configured `match_criteria`."""
+    """The `self.learning_modules` meet the configured `match_criteria`."""
 
     _match_criterion: MatchCriterion
     """The criterion the learning modules must satisfy."""

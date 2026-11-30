@@ -979,7 +979,7 @@ class GraphLearningTest(BaseGraphTest):
                     monty._vote()
                     monty._pass_goals()
                     exp._recognition_ctx.step += 1
-                    step_type = StepType.from_string(exp.model.step_type)
+                    step_type = StepType(exp.model.step_type)
                     if exp._should_update_step_counter():
                         if step_type is StepType.EXPLORING:
                             exp._recognition_ctx.exploring_steps += 1

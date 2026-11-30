@@ -522,7 +522,7 @@ class MontyExperiment:
             actions = self.run_step(ctx, self._recognition_ctx.step, actions)
             self._recognition_ctx.step += 1
             if self._should_update_step_counter():
-                if StepType.from_string(self.model.step_type) is StepType.EXPLORING:
+                if StepType(self.model.step_type) is StepType.EXPLORING:
                     self._recognition_ctx.exploring_steps += 1
                 else:
                     self._recognition_ctx.matching_steps += 1
@@ -535,7 +535,7 @@ class MontyExperiment:
         result = self._recognition_strategy(
             self._recognition_ctx,
             self.model.learning_modules,
-            StepType.from_string(self.model.step_type),
+            StepType(self.model.step_type),
         )
         if result.start_exploring:
             self.model.switch_to_exploratory_step()
