@@ -17,10 +17,32 @@ Description of the Cortical Message flow within Monty.
 
 
 ## Monty Step
+
+Configuration for all Monty message buffers is a map from receiver to one or more senders. This way, when Monty is about to step a module, it retrieves the senders from configuration and reads messages from the buffer (which itself is keyed by sender).
+
+### Message buffer configuration
+
+lm_contexts_inputs: Map(receiver_id, list[sender_id])
+lm_contexts: Map((sender_id, input_channel), msg)
+
+algo:
+   for lm in LMs
+       sender_ids = lm_context_inputs[lm.id]
+       msgs = []
+       for sender_id in sender_ids:
+         msgs.append(lm_contexts[(sender_id, lm.id)])
+   end
+
+```python
+lm.receive_and_process_messages((Percept | None, Collection[Percept], Collection[Context], Collection[Votes])) -> (Percept | None, Collection[Context], Collection[Vote], Goal | None, Region | None)
+```
+
+
 ```mermaid
 sequenceDiagram
     participant Environment@{type: boundary}
     box Monty
+    participant Monty
     participant SMs@{type: collections} as Sensor Modules
     participant sm_locations
     participant sm_percepts
@@ -33,6 +55,13 @@ sequenceDiagram
     participant lm_goals
     participant lm_regions
     participant MS as Motor System
+    end
+    par
+    Monty-->>sm_locations: clear
+    and
+    Monty-->>sm_percepts: clear
+    and
+    Monty-->>sm_regions: clear
     end
     Environment->>SMs: Observations
     activate SMs
@@ -66,7 +95,21 @@ sequenceDiagram
         and
         lm_votes-->>LMs: Votes
         end
-        LMs-->>LMs: process messages
+        LMs-->>LMs: receive and process messages
+        deactivate LMs
+        par
+        Monty-->>lm_percepts: clear
+        and
+        Monty-->>lm_contexts: clear
+        and
+        Monty-->>lm_votes: clear
+        and
+        Monty-->>lm_goals: clear
+        and
+        Monty-->>lm_regions: clear
+        end
+        activate LMs
+        LMs-->>LMs: generate messages
         par
         LMs-->>lm_percepts: Percepts
         and
