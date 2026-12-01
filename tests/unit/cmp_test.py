@@ -20,7 +20,7 @@ from hypothesis.extra.numpy import arrays
 
 from tbp.monty.cmp import AttentionRegion, Goal, Message, encode_goal, location_mean
 from tbp.monty.frameworks.models.buffer import BufferEncoder
-from tbp.monty.geometry import GazeDirection, Rotation
+from tbp.monty.geometry import Rotation, SurfaceNormal, SurfacePoseVectors
 from tests.strategies.arrays import (
     float_array_n_by_3,
     float_array_not_1d,
@@ -81,15 +81,7 @@ class CMPAttributeValidationTest(unittest.TestCase):
         self.message_args: _MessageArgs = {
             "location": None,
             "morphological_features": {
-                "pose_vectors": GazeDirection(
-                    np.array(
-                        [
-                            [1.0, 0.0, 0.0],
-                            [np.nan, np.nan, np.nan],
-                            [np.nan, np.nan, np.nan],
-                        ]
-                    )
-                ),
+                "pose_vectors": SurfaceNormal(np.array([1.0, 0.0, 0.0])),
                 "pose_fully_defined": True,
             },
             "non_morphological_features": {},
@@ -121,7 +113,7 @@ class CMPAttributeValidationTest(unittest.TestCase):
         self.assertEqual(
             str(raised.exception),
             "pose_vectors must be an instance of SurfacePoseVectors, SurfaceNormal, "
-            "OrientationMatrix, or GazeDirection but type is "
+            "or OrientationMatrix but type is "
             f"{type(self.message_args['morphological_features']['pose_vectors'])}",
         )
 
@@ -165,15 +157,7 @@ class EncodeGoalTest(unittest.TestCase):
         self.goal_dict = {
             "location": np.array([0, 1.5, 0]),
             "morphological_features": {
-                "pose_vectors": GazeDirection(
-                    np.array(
-                        [
-                            -np.ones(3),
-                            [np.nan, np.nan, np.nan],
-                            [np.nan, np.nan, np.nan],
-                        ]
-                    )
-                ),
+                "pose_vectors": SurfaceNormal(np.array([1.0, 0.0, 0.0])),
                 "pose_fully_defined": None,
                 "on_object": 1,
             },

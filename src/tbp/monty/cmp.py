@@ -17,7 +17,6 @@ import numpy as np
 import numpy.typing as npt
 
 from tbp.monty.geometry import (
-    GazeDirection,
     OrientationMatrix,
     SurfaceNormal,
     SurfacePoseVectors,
@@ -231,10 +230,10 @@ class Message:
         )
         assert isinstance(
             self.morphological_features["pose_vectors"],
-            (SurfacePoseVectors, SurfaceNormal, OrientationMatrix, GazeDirection),
+            (SurfacePoseVectors, SurfaceNormal, OrientationMatrix),
         ), (
             "pose_vectors must be an instance of SurfacePoseVectors, SurfaceNormal, "
-            "OrientationMatrix, or GazeDirection but type is "
+            "or OrientationMatrix but type is "
             f"{type(self.morphological_features['pose_vectors'])}"
         )
         assert "pose_fully_defined" in self.morphological_features
@@ -352,10 +351,10 @@ class Goal(Message):
             )
             assert isinstance(
                 self.morphological_features["pose_vectors"],
-                (SurfacePoseVectors, SurfaceNormal, OrientationMatrix, GazeDirection),
+                (SurfacePoseVectors, SurfaceNormal, OrientationMatrix),
             ), (
                 "pose_vectors must be an instance of SurfacePoseVectors, "
-                "SurfaceNormal, OrientationMatrix, or GazeDirection but type is "
+                "SurfaceNormal, or OrientationMatrix but type is "
                 f"{type(self.morphological_features['pose_vectors'])}"
             )
             assert "pose_fully_defined" in self.morphological_features
