@@ -20,7 +20,6 @@ import torch
 from tbp.monty import telemetry
 from tbp.monty.cmp import AttentionRegion, Goal, Message, location_mean
 from tbp.monty.context import RuntimeContext
-from tbp.monty.experiment.match_criteria import MatchCriterion
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import (
     RecognitionConclusion,
@@ -52,8 +51,6 @@ telemeter = telemetry.getTelemeter(__name__)
 
 class MontyForGraphMatching(MontyBase):
     """General Monty model for recognizing objects using graphs."""
-
-    _match_criterion: MatchCriterion
 
     def __init__(self, *args, **kwargs):
         """Initialize and reset LM."""
@@ -112,8 +109,8 @@ class MontyForGraphMatching(MontyBase):
         # Otherwise return False
         return False
 
-    def deal_with_time_out(self, global_time_out: bool = True) -> None:
-        self._set_time_outs(global_time_out=global_time_out)
+    def deal_with_time_out(self) -> None:
+        self._set_time_outs()
 
     # ------------------ Logging & Saving ----------------------
     def load_state_dict_from_parallel(self, parallel_dirs, save=False):
@@ -381,26 +378,13 @@ class MontyForGraphMatching(MontyBase):
         # Add logging information : TODO use the buffer to log this appropriately
         lm.stepwise_targets_list.append(lm.stepwise_target_object)
 
-    def _set_time_outs(self, global_time_out: bool = False) -> None:
-        """Set terminal state of LMs that are not done yet to time_out.
-
-        Args:
-            global_time_out: If True, set Monty state to done so we don't go into
-                exploration mode anymore (if we timed out we didn't recognize an object
-                so exploration makes no sense since we won't add anything to memory).
-                This is set to False, if Monty didn't reach a global time out (exceeded
-                max_steps) but instead, the match criterion was satisfied by the LMs
-                that recognized an object. Then the other LMs will be set to time_out,
-                but we still want to explore.
-        """
+    def _set_time_outs(self) -> None:
+        """Set terminal state of LMs that are not done yet to time_out."""
         # Don't set LM states to time out if we were in exploratory mode
         if self.step_type != "exploratory_step":
             for lm in self.learning_modules:
                 if lm.terminal_state is None:
                     lm.terminal_state = "time_out"
-        if global_time_out:
-            # Don't go into exploratory mode if we timed out
-            self._is_done = True
 
 
 class GraphLM(LearningModule):
@@ -1212,7 +1196,7 @@ class GraphMemory(LMMemory):
         return list(self.models_in_memory[graph_id].keys())
 
     def get_graph_node_ids(self, graph_id, input_channel):
-        num_nodes = self.models_in_memory[graph_id][input_channel].x.shape[0]
+        num_nodes = self.models_in_memory[graph_id][input_channel].num_nodes
         return np.linspace(0, num_nodes - 1, num_nodes, dtype=int)
 
     def get_num_nodes_in_graph(self, graph_id, input_channel=None):
@@ -1224,7 +1208,7 @@ class GraphMemory(LMMemory):
             Number of nodes in graph.
         """
         if input_channel is not None:
-            return self.models_in_memory[graph_id][input_channel].x.shape[0]
+            return self.models_in_memory[graph_id][input_channel].num_nodes
 
         return sum(
             self.get_num_nodes_in_graph(graph_id, input_channel)
@@ -1244,7 +1228,7 @@ class GraphMemory(LMMemory):
         Returns:
             Dict of features at this node.
 
-        TODO: look into getting node_id > graph.x.shape[0] (by 1)
+        TODO: look into getting node_id > graph.num_nodes (by 1)
         """
         if feature_keys is None:
             feature_keys = self.features_to_use[input_channel]
@@ -1280,7 +1264,9 @@ class GraphMemory(LMMemory):
     # ======================= Private ==========================
 
     # ------------------- Main Algorithm -----------------------
-    def _add_graph_to_memory(self, model, graph_id):
+    def _add_graph_to_memory(
+        self, model: dict[str, GraphObjectModel], graph_id: str
+    ) -> None:
         """Add pretrained graph to memory.
 
         Initializes GridObjectModel and calls set_model.
@@ -1291,7 +1277,6 @@ class GraphMemory(LMMemory):
 
         """
         print(f"loading graph {model} of type {type(model)}")
-
         self.models_in_memory[graph_id] = model
 
     def remove_graph_from_memory(self, graph_id):
