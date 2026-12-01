@@ -52,7 +52,7 @@ from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_system_state import AgentState, MotorSystemState
 from tbp.monty.frameworks.sensors import SensorID
 from tbp.monty.frameworks.utils.spatial_arithmetics import get_angle_beefed_up
-from tbp.monty.geometry import Rotation
+from tbp.monty.geometry import Rotation, SurfaceNormal
 from tbp.monty.math import VectorXYZ
 from tbp.monty.memento import Memento, Snapshotable
 
@@ -390,21 +390,22 @@ def derive_set_agent_pose_for_jump_from_goal(
 
     Raises:
         KeyError: If the goal does not contain pose vectors.
-        AttributeError: If the goal does not contain a surface normal.
+        TypeError: If the pose vectors do not contain a SurfaceNormal.
     """
     try:
-        target_observed_surface_normal = goal.morphological_features[
-            "pose_vectors"
-        ].surface_normal
+        match goal.morphological_features["pose_vectors"]:
+            case SurfaceNormal(value):
+                target_observed_surface_normal = value
+            case _:
+                raise TypeError("Pose vectors must contain a SurfaceNormal")
     except KeyError as err:
         raise KeyError("Goal for jump must contain pose vectors") from err
-    except AttributeError as err:
-        raise AttributeError("Goal for jump must contain surface normal") from err
 
     surface_displacement = (
         target_observed_surface_normal * desired_object_distance * 1.5
     )
 
+    assert goal.location is not None, "Goal must have a location"
     target_agent_location = goal.location + surface_displacement
 
     # The agent should look down at the surface normal: invert it
