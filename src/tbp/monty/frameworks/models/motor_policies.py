@@ -18,7 +18,7 @@ import math
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 import numpy as np
 import quaternion as qt
@@ -421,7 +421,7 @@ def derive_set_agent_pose_for_jump_from_goal(
 
     return SetAgentPose(
         agent_id=agent_id,
-        location=target_agent_location,
+        location=tuple(target_agent_location.tolist()),
         rotation_quat=target_quat,
     )
 
