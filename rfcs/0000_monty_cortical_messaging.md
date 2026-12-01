@@ -15,6 +15,20 @@ Description of the Cortical Message flow within Monty.
 >
 > Please focus on explaining the motivation so that if this RFC is not accepted, the motivation could be used to develop alternative solutions. In other words, enumerate the constraints you are trying to solve without coupling them too closely to the solution you have in mind.
 
+## Issues
+
+Looks like even though hypotheses are displaced by location-only step, the `lm._update_possible_matches()` is not called and therefore `lm.current_mlh` is NEVER updated. So we can start drifiting super far away from where we were (recognized circle sticker but looking at square sticker) and still thinking mlh is circle sticker. Get stuck in exploratory mode. Once LM goes into exploratory mode MLH never changes.
+
+The gate is in `EvidenceGraphLM.get_output()` in form of
+```python
+        pass_message = bool(
+            self.buffer.get_currently_on_object()
+            and self.terminal_state == "match"
+            and self._mlh_on_model(mlh)
+        )
+```
+
+Keep an eye out on percept.process_features_in_lm
 
 ## Monty Step
 
@@ -23,7 +37,9 @@ Configuration for all Monty message buffers is a map from receiver to one or mor
 ### Message buffer configuration
 
 lm_contexts_inputs: Map(receiver_id, list[sender_id])
-lm_contexts: Map((sender_id, input_channel), msg)
+lm_contexts: Map((sender_id, input_channel), msg) # point-to-point
+lm_percept: Map(sender_id, msg) # broadcast
+lm_votes: Map(sender_id, msg) # broadcast / Map((sender_id, input_channel), msg) # point-to-point
 
 algo:
    for lm in LMs
@@ -34,8 +50,12 @@ algo:
    end
 
 ```python
-lm.receive_and_process_messages((Percept | None, Collection[Percept], Collection[Context], Collection[Votes])) -> (Percept | None, Collection[Context], Collection[Vote], Goal | None, Region | None)
+lm.receive_and_process_messages((Percept | None, Collection[Percept], Collection[Context], Collection[Votes]))
+    -> (Percept | None, Collection[Context], Collection[Vote], Goal | None, Region | None)
+        # bottom-up     # top-down           # vote
 ```
+
+
 
 
 ```mermaid
