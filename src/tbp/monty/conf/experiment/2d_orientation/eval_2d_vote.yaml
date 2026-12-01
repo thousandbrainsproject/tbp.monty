@@ -1,8 +1,9 @@
 # @package _global_
 
 # Two 2D LMs voting on the logo while the sensors scan a cube (flat control) or
-# a horizontal cylinder (logo wrapped around the curved x direction). Uses
-# tangent mode, i.e. idea 1. For idea 4 use eval_2d_vote_world.
+# a horizontal cylinder (logo wrapped around the curved x direction). The 2D
+# SMs report in world (world location and pose plus the tangent-to-world
+# frame), and the LMs rotate their hypotheses with the frame.
 #
 # Votes are not saved to the stats. Run with python_log_level=DEBUG to get the
 # per-step sensor displacement between the LMs (_combine_votes), or set a

@@ -1,7 +1,7 @@
 # @package _global_
 
 # Learn the two logos (021_logo_tbp, 022_logo_numenta) in two 2D LMs at once,
-# one per 2D patch, for the 2D voting experiments (eval_2d_vote*.yaml). Same
+# one per 2D patch, for the 2D voting experiments (eval_2d_vote.yaml). Same
 # pipeline as pretrain_2d, but both LMs are supervised and they are not part of
 # a hierarchy. Runs in tangent mode on both ideas.
 defaults:
