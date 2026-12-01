@@ -56,19 +56,17 @@ sequenceDiagram
     activate LMs
     LMs-->>LMs: path integrate
     deactivate LMs
+    sm_percepts-->>LMs: Percepts
+    activate LMs
     loop inner loop 1..N
         par
-        sm_percepts-->>LMs: Percepts
-        and
         lm_percepts-->>LMs: Percepts
         and
         lm_contexts-->>LMs: Contexts
         and
         lm_votes-->>LMs: Votes
         end
-        activate LMs
         LMs-->>LMs: process messages
-        deactivate LMs
         par
         LMs-->>lm_percepts: Percepts
         and
@@ -80,6 +78,7 @@ sequenceDiagram
         and
         LMs-->>lm_regions: Regions
         end
+        deactivate LMs
     end
     lm_regions-->>AS: Regions
     activate AS
