@@ -293,11 +293,19 @@ class JumpToGoalTest(ParametrizedTestCase):
         set_sensor_rotation = policy_result.actions[1]
         assert isinstance(set_sensor_rotation, SetSensorRotation)
 
+        match goal.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                goal_surface_normal = surface_normal
+            case SurfaceNormal(value):
+                goal_surface_normal = value
+            case _:
+                raise TypeError(
+                    "Goal pose vectors must be one of SurfacePoseVectors or "
+                    "SurfaceNormal"
+                )
+
         target_agent_location = (
-            goal_location
-            + 1.5
-            * desired_object_distance
-            * goal.morphological_features["pose_vectors"].surface_normal
+            goal_location + 1.5 * desired_object_distance * goal_surface_normal
         )
 
         np.testing.assert_allclose(
@@ -316,7 +324,7 @@ class JumpToGoalTest(ParametrizedTestCase):
         new_forward_axis = rotation.as_matrix()[:, 2]
         np.testing.assert_allclose(
             new_forward_axis,
-            goal.morphological_features["pose_vectors"].surface_normal,
+            goal_surface_normal,
             atol=DEFAULT_TOLERANCE,
         )
 
@@ -469,11 +477,19 @@ class JumpToGoalTest(ParametrizedTestCase):
         set_sensor_rotation = policy_result.actions[1]
         assert isinstance(set_sensor_rotation, SetSensorRotation)
 
+        match second_goal.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                second_goal_surface_normal = surface_normal
+            case SurfaceNormal(value):
+                second_goal_surface_normal = value
+            case _:
+                raise TypeError(
+                    "Goal pose vectors must be one of SurfacePoseVectors or "
+                    "SurfaceNormal"
+                )
+
         target_agent_location = (
-            goal_location
-            + 1.5
-            * desired_object_distance
-            * second_goal.morphological_features["pose_vectors"].surface_normal
+            goal_location + 1.5 * desired_object_distance * second_goal_surface_normal
         )
 
         np.testing.assert_allclose(
@@ -492,7 +508,7 @@ class JumpToGoalTest(ParametrizedTestCase):
         new_forward_axis = rotation.as_matrix()[:, 2]
         np.testing.assert_allclose(
             new_forward_axis,
-            second_goal.morphological_features["pose_vectors"].surface_normal,
+            second_goal_surface_normal,
             atol=DEFAULT_TOLERANCE,
         )
 

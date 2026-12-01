@@ -374,10 +374,6 @@ class SurfaceNormal:
     Vector of shape (3,) representing the surface normal.
     """
 
-    @property
-    def surface_normal(self) -> npt.NDArray[np.float64]:
-        return self.value
-
 
 @dataclass
 class SurfacePoseVectors:

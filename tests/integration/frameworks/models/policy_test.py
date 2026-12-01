@@ -939,6 +939,9 @@ class AdvancedPolicyTest(unittest.TestCase):
             motor_goal_surface_normal: Motor goal surface normal
             target_loc: Target location
             agent_direction: Agent direction
+
+        Raises:
+            TypeError: If goal pose vectors are not SurfacePoseVectors or SurfaceNormal
         """
         # --- Determine the motor-goal ---
 
@@ -1015,9 +1018,19 @@ class AdvancedPolicyTest(unittest.TestCase):
         agent_direction = resulting_rot.apply(np.array([0, 0, -1]))
 
         assert motor_goal.location is not None
+        match motor_goal.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                motor_goal_surface_normal = surface_normal
+            case SurfaceNormal(value):
+                motor_goal_surface_normal = value
+            case _:
+                raise TypeError(
+                    "Goal pose vectors must be one of SurfacePoseVectors or "
+                    "SurfaceNormal"
+                )
         return (
             motor_goal.location,
-            motor_goal.morphological_features["pose_vectors"].surface_normal,
+            motor_goal_surface_normal,
             target_loc,
             agent_direction,
         )

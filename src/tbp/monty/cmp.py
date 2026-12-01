@@ -179,7 +179,7 @@ class Message:
             raise ValueError("Message does not have pose vectors")
 
         match self.morphological_features["pose_vectors"]:
-            case SurfacePoseVectors(surface_normal):
+            case SurfacePoseVectors(surface_normal=surface_normal):
                 return surface_normal
             case SurfaceNormal(value):
                 return value
