@@ -146,8 +146,9 @@ jobs:
         if: ${{ needs.should_run_monty.outputs.should_run_monty == 'true' }}
         working-directory: tbp.monty
         run: |
+          CURRENT_YEAR=$(date '+%Y')
           cat changed_files.txt | grep -E '^src/|^tests/|^run.py$|^run_parallel.py$' | grep '\.py$' > changed_files_filtered.txt || exit 0
-          if ! cat changed_files_filtered.txt | xargs uv run --frozen --extra dev ruff check --select CPY001 --config lint.flake8-copyright.notice-rgx='"Copyright\\s+.*2026"' -v
+          if ! cat changed_files_filtered.txt | xargs uv run --frozen --extra dev ruff check --select CPY001 --config lint.flake8-copyright.notice-rgx="\"Copyright\\\s+.*${CURRENT_YEAR}\"" -v
           then
             echo "One or more modified files did not update the copyright date range to include the current year."
             echo "See https://docs.thousandbrains.org/docs/code-style-guide#source-code-copyright-and-license-header for details."
