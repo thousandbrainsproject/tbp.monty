@@ -64,6 +64,7 @@ from tests.unit.frameworks.utils.spatial_arithmetics_test import (
 
 AGENT_ID = AgentID("agent_id_0")
 DEFAULT_SURFACE_NORMAL = SurfaceNormal(np.array([1.0, 0.0, 0.0]))
+DISPLACEMENT_SCALING = 1.5
 
 
 class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
@@ -305,7 +306,8 @@ class JumpToGoalTest(ParametrizedTestCase):
                 )
 
         target_agent_location = (
-            goal_location + 1.5 * desired_object_distance * goal_surface_normal
+            goal_location
+            + DISPLACEMENT_SCALING * desired_object_distance * goal_surface_normal
         )
 
         np.testing.assert_allclose(
@@ -489,7 +491,10 @@ class JumpToGoalTest(ParametrizedTestCase):
                 )
 
         target_agent_location = (
-            goal_location + 1.5 * desired_object_distance * second_goal_surface_normal
+            goal_location
+            + DISPLACEMENT_SCALING
+            * desired_object_distance
+            * second_goal_surface_normal
         )
 
         np.testing.assert_allclose(

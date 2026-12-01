@@ -76,6 +76,8 @@ from tbp.monty.simulators.mujoco.agents import DistantAgent
 from tbp.monty.simulators.mujoco.simulator import MuJoCoSimulator
 from tests import HYDRA_ROOT
 
+DISPLACEMENT_SCALING = 1.5
+
 
 class BasicPolicyTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -1049,7 +1051,7 @@ class AdvancedPolicyTest(unittest.TestCase):
 
         # The target displacement of the agent from the object; used to determine
         # the validity of the final agent location
-        surface_displacement = policy.desired_object_distance * 1.5
+        surface_displacement = policy.desired_object_distance * DISPLACEMENT_SCALING
 
         ctx = RuntimeContext(rng=np.random.RandomState())
 
