@@ -20,7 +20,7 @@ from tbp.monty.experiment.recognition_status import (
 )
 from tbp.monty.experiment.recognition_strategy import (
     Any,
-    MatchCriteria,
+    MatchCriterion,
     MaximumSteps,
     MaxTotalSteps,
     MinEvalMaxTotalSteps,
@@ -352,16 +352,16 @@ class StepLimitTest(unittest.TestCase):
         self.assertEqual(result.time_out_lms, is_done)
 
 
-class MatchCriteriaTest(unittest.TestCase):
+class MatchCriterionTest(unittest.TestCase):
     @given(
         is_done=st.booleans(),
     )
     def test_done_iff_match_criterion_has_been_met(self, is_done: bool) -> None:
-        match_criterion = MagicMock(return_value=is_done)
-        strategy = MatchCriteria(match_criterion=match_criterion)
+        criterion = MagicMock(return_value=is_done)
+        strategy = MatchCriterion(criterion=criterion)
         ctx = RecognitionContext()
         result = strategy(ctx, [], StepType.MATCHING)
-        match_criterion.assert_called_once()
+        criterion.assert_called_once()
         self.assertEqual(result.is_done, is_done)
         self.assertEqual(result.time_out_lms, is_done)
 
