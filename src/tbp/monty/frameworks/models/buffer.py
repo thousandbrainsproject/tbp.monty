@@ -384,13 +384,8 @@ class FeatureAtLocationBuffer:
         """
         return len(self.on_object)
 
-    def get_num_matching_steps(self):
-        """Return number of matching steps performed by this LM since episode start.
-
-        Returns:
-            The number of matching steps performed by this LM since episode start.
-        """
-        # TODO: rename, this is including exploration steps
+    def get_num_processed_steps(self):
+        """Returns the number of steps LM has processed input since episode start."""
         return np.sum(self.stats["lm_processed_steps"])
 
     def get_num_goals_generated(self):
@@ -417,10 +412,10 @@ class FeatureAtLocationBuffer:
         if self.get_num_goals_generated() == 0:
             # No previous jumps attempted, so this is just the number
             # of Monty matching steps that have taken place in the episode
-            return self.get_num_matching_steps()
+            return self.get_num_processed_steps()
 
         return (
-            self.get_num_matching_steps()
+            self.get_num_processed_steps()
             - self.get_matching_step_when_output_goal_set()
         )
 
@@ -454,7 +449,7 @@ class FeatureAtLocationBuffer:
         """Update self.stats with the individual LMs terminal state."""
         # Only log first time terminal condition is met
         if self.stats["individual_ts_reached_at_step"] is None:
-            self.stats["individual_ts_reached_at_step"] = self.get_num_matching_steps()
+            self.stats["individual_ts_reached_at_step"] = self.get_num_processed_steps()
             self.stats["individual_ts_object"] = object_id
             self.stats["individual_ts_pose"] = pose
             self.stats["individual_ts_rot"] = self.stats["detected_rotation_quat"]
