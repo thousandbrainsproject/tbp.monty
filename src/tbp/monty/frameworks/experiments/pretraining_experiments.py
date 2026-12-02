@@ -47,6 +47,9 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         output_dir = Path(config["logging"]["output_dir"])
         config["logging"]["output_dir"] = output_dir / "pretrained"
         self.first_epoch_object_location = {}
+        self.skip_on_object_not_visible = config.get(
+            "skip_on_object_not_visible", False
+        )
         super().__init__(config)
 
     def setup_experiment(self, config):

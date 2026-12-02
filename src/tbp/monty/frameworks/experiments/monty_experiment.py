@@ -106,9 +106,6 @@ class MontyExperiment:
         self.experiment_mode = ExperimentMode.TRAIN
         self.n_eval_epochs = config["n_eval_epochs"]
         self.n_train_epochs = config["n_train_epochs"]
-        self.skip_on_object_not_visible = config.get(
-            "skip_on_object_not_visible", False
-        )
         if config["model_name_or_path"]:
             self.model_path = Path(config["model_name_or_path"])
         else:
