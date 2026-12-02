@@ -23,6 +23,7 @@ from tbp.monty.telemetry.schemas import TelemetryEvent
 
 __all__ = [
     "Any",
+    "MatchCriterion",
     "MaxTotalSteps",
     "MaximumSteps",
     "MinEvalMaxTotalSteps",
@@ -35,6 +36,7 @@ __all__ = [
     "RecognitionResult",
     "RecognitionStrategy",
     "StepLimit",
+    "StepType",
 ]
 
 logger = logging.getLogger(__name__)
@@ -392,7 +394,7 @@ class StepLimit(RecognitionStrategy):
 
 
 class MatchCriterion(RecognitionStrategy):
-    """The `self.learning_modules` meet the configured `match_criteria`."""
+    """The `learning_modules` meet the configured `criterion`."""
 
     _criterion: Criterion
     """The criterion the learning modules must satisfy."""
