@@ -50,7 +50,7 @@ class BaseConfigTest(unittest.TestCase):
             exp.experiment_mode = ExperimentMode.TRAIN
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.env_interface = exp.train_env_interface
-            exp.run_episode()
+            exp.try_run_episode()
 
     def test_can_run_train_epoch(self) -> None:
         exp = instantiate_experiment(self.base_cfg.experiment)

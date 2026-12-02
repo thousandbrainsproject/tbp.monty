@@ -14,9 +14,11 @@ from pathlib import Path
 import numpy as np
 from omegaconf import DictConfig, OmegaConf
 
+from tbp.monty.frameworks.environments.positioning_procedures import ObjectNotVisible
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.experiments.monty_experiment import (
     MontyExperiment,
+    PreEpisodeResult,
 )
 from tbp.monty.geometry import Rotation
 
@@ -61,8 +63,26 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         else:
             self.sensor_pos = np.array([0, 0, 0])
 
-    def pre_episode(self):
-        super().pre_episode()
+    def pre_episode(self) -> PreEpisodeResult:
+        try:
+            result = super().pre_episode()
+        except ObjectNotVisible as error:
+            if (
+                not self.skip_on_object_not_visible
+                or self.experiment_mode is not ExperimentMode.TRAIN
+            ):
+                raise
+            target = self.env_interface.primary_target
+            logger.warning(
+                "Skipping training pose: object=%s position=%s rotation=%s reason=%s",
+                target.object_name,
+                target.position,
+                target.euler_rotation,
+                error,
+            )
+            self.train_episodes += 1
+            self.env_interface.post_episode()
+            return PreEpisodeResult(proceed=False)
 
         self.model.fixme_set_ground_truth(self.env_interface.primary_target)
 
@@ -79,6 +99,8 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         all_lm_ids = [lm.learning_module_id for lm in self.model.learning_modules]
         if set(self.supervised_lm_ids) == set(all_lm_ids):
             self.model.switch_to_exploratory_step()
+
+        return result
 
     def post_episode(self) -> None:
         self._pass_target_info_to_model()
