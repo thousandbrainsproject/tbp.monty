@@ -28,9 +28,9 @@ from tbp.monty.cmp import Goal, encode_goal, location_mean
 from tbp.monty.frameworks.actions.actions import Action, ActionJSONEncoder
 from tbp.monty.frameworks.utils.dataclass_utils import is_dataclass_instance
 from tbp.monty.geometry import (
-    GazeDirection,
     OrientationMatrix,
     Rotation,
+    SurfaceNormal,
     SurfacePoseVectors,
 )
 
@@ -480,7 +480,7 @@ class FeatureAtLocationBuffer:
             attr_value: Value of the feature.
 
         Raises:
-            TypeError: If the attribute value is GazeDirection.
+            TypeError: If the attribute value is SurfaceNormal.
         """
         match attr_value:
             case int() | float() | bool():
@@ -494,8 +494,8 @@ class FeatureAtLocationBuffer:
                 self.pose_vector_types[input_channel] = type(attr_value)
                 attr_value = attr_value.flatten()
                 attr_shape = len(attr_value)
-            case GazeDirection():
-                raise TypeError("GazeDirection is not supported as a buffer feature.")
+            case SurfaceNormal():
+                raise TypeError("SurfaceNormal is not supported as a buffer feature.")
             case _:
                 attr_shape = len(attr_value)
 
