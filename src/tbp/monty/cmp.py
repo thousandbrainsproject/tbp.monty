@@ -23,6 +23,39 @@ from tbp.monty.geometry import (
 )
 
 
+class Location:
+    """Location message."""
+
+    _location: npt.NDArray[np.float64]
+    """Location to communicate."""
+    _sender_id: str
+    """ID of the sender."""
+    _sender_type: Literal["SM", "LM"]
+    """Type of the sender. Can be "SM" or "LM"."""
+
+    def __init__(
+        self,
+        location: npt.NDArray[np.float64],
+        sender_id: str,
+        sender_type: Literal["SM", "LM"],
+    ):
+        self._location = location
+        self._sender_id = sender_id
+        self._sender_type = sender_type
+
+    @property
+    def location(self) -> npt.NDArray[np.float64]:
+        return self._location
+
+    @property
+    def sender_id(self) -> str:
+        return self._sender_id
+
+    @property
+    def sender_type(self) -> Literal["SM", "LM"]:
+        return self._sender_type
+
+
 class Message:
     """Message class used as message packages passed in Monty using CMP.
 
