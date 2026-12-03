@@ -51,6 +51,11 @@ class WandbWrapper(MontyHandler):
         self.wandb_handlers = wandb_handlers
 
     def wandb_init(self, run_name: str, config: DictConfig) -> None:
+        # Hydra interprets the types of list elements, so a tag that is all
+        # digits will cause a validation error because it becomes an integer instead
+        # of a string. We want to treat tags as strings, so we're explicitly converting
+        # them to strings here.
+        wandb_tags = [str(tag) for tag in config.get("wandb_tags", [])]
         self.wandb_logger = wandb.init(
             name=run_name + "_" + (self.wandb_id or ""),
             group=self.group,
@@ -58,7 +63,7 @@ class WandbWrapper(MontyHandler):
             config=dict(config),
             resume=self.resume_wandb_run,
             id=self.wandb_id or "",
-            tags=config.get("wandb_tags"),
+            tags=wandb_tags,
         )
 
     def report_episode(
