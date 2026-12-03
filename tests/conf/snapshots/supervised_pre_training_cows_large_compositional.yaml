@@ -419,7 +419,7 @@ experiment:
       - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
         match_criterion:
           _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-          count: 3
+          count: 4
         min_train_steps: 3
         min_eval_steps: 3
         num_exploratory_steps: 1000
