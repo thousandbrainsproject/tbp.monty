@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from tbp.monty import telemetry
 from tbp.monty.attention.attention_system import (
     AttentionSystem,
     NoopAttentionSystem,
 )
-from tbp.monty.cmp import Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
@@ -41,15 +41,68 @@ telemeter = telemetry.getTelemeter(__name__)
 
 
 class MontyBase(Monty):
+    _lm_contexts: dict[tuple[str, str], Message]
+    """Buffer for context messages.
+
+    The key is a tuple of (sender ID, receiver ID) to facilitate point-to-point
+    messaging.
+    """
+    _lm_context_inputs: dict[str, Collection[str]]
+    """Context input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _lm_goals: dict[str, Goal]
+    """Buffer for goals keyed by the sending learning module ID."""
+    _lm_percepts: dict[str, Message]
+    """Buffer for percept messages keyed by the sending learning module ID."""
+    _lm_percept_inputs: dict[str, Collection[str]]
+    """Percept input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _lm_regions: dict[str, AttentionRegion]
+    """Buffer for attention regions keyed by the sending learning module ID."""
+    _lm_votes: dict[str, Collection[Message]]
+    """Buffer for vote messages keyed by the sending learning module ID."""
+    _lm_vote_inputs: dict[str, Collection[str]]
+    """Vote input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _sm_goals: dict[str, Collection[Goal]]
+    """Buffer for goals keyed by the sending sensor module ID."""
+    _sm_locations: dict[str, Message]
+    """Buffer for location messages keyed by the sending sensor module ID."""
+    _sm_location_inputs: dict[str, str]
+    """Location input mapping keyed by the receiving learning module ID.
+
+    The value is a the single sender ID that is connected to the receiving
+    learning module.
+    """
+    _sm_percepts: dict[str, Message]
+    """Buffer for percept messages keyed by the sending sensor module ID."""
+    _sm_percept_inputs: dict[str, str]
+    """Percept input mapping keyed by the receiving learning module ID.
+
+    The value is the single sender ID that is connected to the receiving
+    learning module.
+    """
+    _sm_regions: dict[str, AttentionRegion]
+    """Buffer for attention regions keyed by the sending sensor module ID."""
+
     def __init__(
         self,
         sensor_modules: Sequence[SensorModule],
         learning_modules: Sequence[LearningModule],
         motor_system: MotorSystem,
-        sm_to_agent_dict,
-        sm_to_lm_matrix,
-        lm_to_lm_matrix,
-        lm_to_lm_vote_matrix,
+        sm_to_agent_dict: dict[str, str],
+        sm_to_lm_matrix: Sequence[Sequence[int]],
+        lm_to_lm_matrix: Sequence[Sequence[int]] | None,
+        lm_to_lm_vote_matrix: Sequence[Sequence[int]] | None,
         attention_system: AttentionSystem | None = None,
     ) -> None:
         """Initialize the base class.
@@ -131,6 +184,41 @@ class MontyBase(Monty):
         self._attention_system = (
             NoopAttentionSystem() if attention_system is None else attention_system
         )
+
+        self._lm_contexts = {}
+        self._lm_context_inputs = {}  # TODO: populate top-down connectivity
+        self._lm_goals = {}
+        self._lm_percepts = {}
+        self._lm_percept_inputs = {}
+        for lm_send_indx, lm_receive_indices in enumerate(self.lm_to_lm_matrix or []):
+            self._lm_percept_inputs[
+                self.learning_modules[lm_send_indx].learning_module_id
+            ] = [
+                self.learning_modules[lm_receive_idx].learning_module_id
+                for lm_receive_idx in lm_receive_indices
+            ]
+        self._lm_regions = {}
+        self._lm_votes = {}
+        self._lm_vote_inputs = {}
+        for lm_send_indx, lm_receive_indices in enumerate(
+            self.lm_to_lm_vote_matrix or []
+        ):
+            self._lm_vote_inputs[
+                self.learning_modules[lm_send_indx].learning_module_id
+            ] = [
+                self.learning_modules[lm_receive_idx].learning_module_id
+                for lm_receive_idx in lm_receive_indices
+            ]
+        self._sm_goals = {}
+        self._sm_locations = {}
+        self._sm_location_inputs = {}
+        for lm_idx, sm_indices in enumerate(self.sm_to_lm_matrix):
+            self._sm_location_inputs[
+                self.learning_modules[lm_idx].learning_module_id
+            ] = [self.sensor_modules[sm_idx].sensor_module_id for sm_idx in sm_indices]
+        self._sm_percepts = {}
+        self._sm_percept_inputs = copy.deepcopy(self._sm_location_inputs)
+        self._sm_regions = {}
 
     def step(
         self,
