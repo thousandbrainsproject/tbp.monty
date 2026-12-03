@@ -19,7 +19,7 @@ recognition_strategy:
       num_exploring_steps: 1000
       max_train_steps: 1000
       max_eval_steps: 500
-    - _target_: tbp.monty.experiment.recognition_strategy.MatchCriteria
-      match_criterion:
+    - _target_: tbp.monty.experiment.recognition_strategy.MatchCriterion
+      criterion:
         _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
         count: 1
