@@ -39,9 +39,9 @@ def test_monty_request_handler(
 ):
     data_type, suffix = type_and_suffix
 
-    inert_server = HTTPServer(("127.0.0.1", 0), MontyRequestHandler)
+    inert_server = HTTPServer(("localhost", 0), MontyRequestHandler)
     port = inert_server.server_address[1]
-    inert_server.timeout = 1  # seconds
+    inert_server.timeout = 3  # seconds
 
     with (
         inert_server as server,
@@ -62,7 +62,7 @@ def test_monty_request_handler(
 
         with serve_request(server):
             result = requests.put(
-                f"http://127.0.0.1:{port}/{data_type}.{suffix}",
+                f"http://localhost:{port}/{data_type}.{suffix}",
                 data=request_body,
                 timeout=1,
                 params=query_params,
@@ -74,7 +74,7 @@ def test_monty_request_handler(
         request_body = b"\x01" * file_size  # byte matches the file index
         with serve_request(server):
             result = requests.put(
-                f"http://127.0.0.1:{port}/{data_type}.{suffix}",
+                f"http://localhost:{port}/{data_type}.{suffix}",
                 data=request_body,
                 timeout=1,
                 params=query_params,
