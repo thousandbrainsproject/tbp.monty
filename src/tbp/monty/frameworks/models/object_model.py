@@ -23,6 +23,7 @@ from scipy.spatial import KDTree
 from sklearn.neighbors import kneighbors_graph
 
 from tbp.monty import geometry
+from tbp.monty.frameworks.models.abstract_monty_classes import ObjectModel
 from tbp.monty.frameworks.utils.graph_matching_utils import get_correct_k_n
 from tbp.monty.frameworks.utils.object_model_utils import (
     NumpyGraph,
@@ -47,7 +48,7 @@ from tbp.monty.geometry import OrientationMatrix, SurfacePoseVectors
 logger = logging.getLogger(__name__)
 
 
-class GraphObjectModel:
+class GraphObjectModel(ObjectModel):
     """Object model class that represents object as graphs."""
 
     def __init__(self, object_id):
@@ -368,7 +369,7 @@ class GridTooSmallError(Exception):
     pass
 
 
-class GridObjectModel:
+class GridObjectModel(ObjectModel):
     """Object model constrained by a voxel grid.
 
     Observations are sorted into grids of fixed size and resolution.
