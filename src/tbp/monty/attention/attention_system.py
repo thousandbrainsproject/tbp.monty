@@ -28,11 +28,15 @@ from tbp.monty.attention.voxel_grid import (
     voxelize_and_bin_points,
 )
 from tbp.monty.attention.weight_pooler import WeightPooler, negative_priority_max_pool
-from tbp.monty.cmp import AttentionRegion, Goal
+from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.memento import Memento
 
 
 class AttentionSystem(Protocol):
+    def filter_sm_percepts(
+        self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
+    ) -> dict[str, Message]: ...
+
     def step(
         self, goals: Sequence[Goal], regions: Sequence[AttentionRegion]
     ) -> list[Goal]: ...
@@ -43,6 +47,13 @@ class AttentionSystem(Protocol):
 
 
 class NoopAttentionSystem(AttentionSystem):
+    def filter_sm_percepts(
+        self,
+        sm_percepts: dict[str, Message],
+        regions: Sequence[AttentionRegion],  # noqa: ARG002
+    ) -> dict[str, Message]:
+        return sm_percepts
+
     def step(
         self,
         goals: Sequence[Goal],
@@ -97,6 +108,14 @@ class DefaultAttentionSystem(AttentionSystem):
         if np.any(expiring):
             return VoxelGrid.from_pandas(grid.voxel_size, data[~expiring])
         return grid
+
+    def filter_sm_percepts(
+        self,
+        sm_percepts: dict[str, Message],
+        regions: Sequence[AttentionRegion],  # noqa: ARG002
+    ) -> dict[str, Message]:
+        # TODO: Implement filtering logic based on attention regions.
+        return sm_percepts
 
     def step(
         self,

@@ -16,7 +16,7 @@ from typing import Any, Protocol
 import numpy as np
 import numpy.typing as npt
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.monty import ExperimentMonty
@@ -64,6 +64,8 @@ class Observations(dict[AgentID, AgentObservations]):
 class RuntimeMonty(Protocol):
     """Runtime interface to Monty."""
 
+    def attention_filter_sm_percepts(self) -> None: ...
+
     def step(
         self,
         ctx: RuntimeContext,
@@ -104,19 +106,16 @@ class RuntimeMonty(Protocol):
         """
         ...
 
-    def aggregate_sensory_inputs(
+    def path_integrate(self) -> None: ...
+
+    def step_sensor_modules(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ) -> None:
-        """Receive data from environment, organize on a per sensor module basis.
+    ) -> None: ...
 
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-        """
+    def aggregate_sensory_inputs(self) -> None:
         ...
 
     def snapshot(self) -> Memento:
@@ -134,7 +133,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ):
+    ) -> None:
         """Step format for matching observations to graph.
 
         Used during training or evaluation.
@@ -144,7 +143,12 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             observations: The observations from the environment.
             proprioceptive_state: The proprioceptive state from the environment.
         """
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
+        self.path_integrate()
+
+        # -- to be replaced below here
+        self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
         self._vote()
         self._pass_goals()
@@ -155,7 +159,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ):
+    ) -> None:
         """Step format for adding data to an existing model.
 
         Used only during training.
@@ -165,7 +169,12 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             observations: The observations from the environment.
             proprioceptive_state: The proprioceptive state from the environment.
         """
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
+        self.path_integrate()
+
+        # -- to be replaced below here
+        self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
         self._pass_goals()
         self._step_motor_system(ctx, observations, proprioceptive_state)
@@ -189,12 +198,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         pass
 
     @abc.abstractmethod
-    def aggregate_sensory_inputs(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> None:
+    def aggregate_sensory_inputs(self) -> None:
         pass
 
     @abc.abstractmethod
@@ -347,6 +351,8 @@ class RuntimeLearningModule(Protocol):
         For example, getting initial hypotheses.
         """
         ...
+
+    def path_integrate(self, messages: Collection[Location]) -> None: ...
 
 
 class LearningModule(

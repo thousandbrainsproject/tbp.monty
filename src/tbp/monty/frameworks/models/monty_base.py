@@ -11,14 +11,14 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from tbp.monty import telemetry
 from tbp.monty.attention.attention_system import (
     AttentionSystem,
     NoopAttentionSystem,
 )
-from tbp.monty.cmp import Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
@@ -41,15 +41,70 @@ telemeter = telemetry.getTelemeter(__name__)
 
 
 class MontyBase(Monty):
+    _lm_contexts: dict[tuple[str, str], Message]
+    """Buffer for context messages.
+
+    The key is a tuple of (sender ID, receiver ID) to facilitate point-to-point
+    messaging.
+    """
+    _lm_context_inputs: dict[str, Collection[str]]
+    """Context input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _lm_goals: dict[str, Goal]
+    """Buffer for goals keyed by the sending learning module ID."""
+    _lm_percepts: dict[str, Message]
+    """Buffer for percept messages keyed by the sending learning module ID."""
+    _lm_percept_inputs: dict[str, Collection[str]]
+    """Percept input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _lm_regions: dict[str, AttentionRegion]
+    """Buffer for attention regions keyed by the sending learning module ID."""
+    _lm_votes: dict[str, Collection[Message]]
+    """Buffer for vote messages keyed by the sending learning module ID."""
+    _lm_vote_inputs: dict[str, Collection[str]]
+    """Vote input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _ms_percept: Message | None
+    """Buffer for the single percept that the motor system needs to step with."""
+    _sm_goals: dict[str, Collection[Goal]]
+    """Buffer for goals keyed by the sending sensor module ID."""
+    _sm_locations: dict[str, Location]
+    """Buffer for location messages keyed by the sending sensor module ID."""
+    _sm_location_inputs: dict[str, Collection[str]]
+    """Location input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _sm_percepts: dict[str, Message]
+    """Buffer for percept messages keyed by the sending sensor module ID."""
+    _sm_percept_inputs: dict[str, Collection[str]]
+    """Percept input mapping keyed by the receiving learning module ID.
+
+    The value is a collection of sender IDs that are connected to the receiving
+    learning module.
+    """
+    _sm_regions: dict[str, AttentionRegion]
+    """Buffer for attention regions keyed by the sending sensor module ID."""
+
     def __init__(
         self,
         sensor_modules: Sequence[SensorModule],
         learning_modules: Sequence[LearningModule],
         motor_system: MotorSystem,
-        sm_to_agent_dict,
-        sm_to_lm_matrix,
-        lm_to_lm_matrix,
-        lm_to_lm_vote_matrix,
+        sm_to_agent_dict: dict[str, str],
+        sm_to_lm_matrix: Sequence[Sequence[int]],
+        lm_to_lm_matrix: Sequence[Sequence[int]] | None,
+        lm_to_lm_vote_matrix: Sequence[Sequence[int]] | None,
         attention_system: AttentionSystem | None = None,
     ) -> None:
         """Initialize the base class.
@@ -132,6 +187,42 @@ class MontyBase(Monty):
             NoopAttentionSystem() if attention_system is None else attention_system
         )
 
+        self._lm_contexts = {}
+        self._lm_context_inputs = {}  # TODO: populate top-down connectivity
+        self._lm_goals = {}
+        self._lm_percepts = {}
+        self._lm_percept_inputs = {}
+        for lm_send_indx, lm_receive_indices in enumerate(self.lm_to_lm_matrix or []):
+            self._lm_percept_inputs[
+                self.learning_modules[lm_send_indx].learning_module_id
+            ] = [
+                self.learning_modules[lm_receive_idx].learning_module_id
+                for lm_receive_idx in lm_receive_indices
+            ]
+        self._lm_regions = {}
+        self._lm_votes = {}
+        self._lm_vote_inputs = {}
+        for lm_send_indx, lm_receive_indices in enumerate(
+            self.lm_to_lm_vote_matrix or []
+        ):
+            self._lm_vote_inputs[
+                self.learning_modules[lm_send_indx].learning_module_id
+            ] = [
+                self.learning_modules[lm_receive_idx].learning_module_id
+                for lm_receive_idx in lm_receive_indices
+            ]
+        self._ms_percept = None
+        self._sm_goals = {}
+        self._sm_locations = {}
+        self._sm_location_inputs = {}
+        for lm_idx, sm_indices in enumerate(self.sm_to_lm_matrix):
+            self._sm_location_inputs[
+                self.learning_modules[lm_idx].learning_module_id
+            ] = [self.sensor_modules[sm_idx].sensor_module_id for sm_idx in sm_indices]
+        self._sm_percepts = {}
+        self._sm_percept_inputs = copy.deepcopy(self._sm_location_inputs)
+        self._sm_regions = {}
+
     def step(
         self,
         ctx: RuntimeContext,
@@ -158,14 +249,19 @@ class MontyBase(Monty):
         #       point during the step method calls above.
         return self._actions
 
-    def aggregate_sensory_inputs(
+    def step_sensor_modules(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> None:
-        sensor_module_outputs = []
-        for sensor_module in self.sensor_modules:
+        self._ms_percept = None
+        self._sm_goals.clear()
+        self._sm_locations.clear()
+        self._sm_percepts.clear()
+        self._sm_regions.clear()
+        for idx, sensor_module in enumerate(self.sensor_modules):
+            first_sensor_module = idx == 0
             raw_obs = self.get_observations(
                 observations, sensor_module.sensor_module_id
             )
@@ -177,14 +273,50 @@ class MontyBase(Monty):
             agent_state = proprioceptive_state[agent_id]
             sensor_module.update_state(agent_state)
             sm_output = sensor_module.step(ctx, raw_obs, self.is_motor_only_step)
-            sensor_module_outputs.append(sm_output)
+            self._sm_goals[sensor_module.sensor_module_id] = (
+                sensor_module.propose_goals()  # TODO: return goals in step()
+            )
+            self._sm_regions[sensor_module.sensor_module_id] = (
+                sensor_module.propose_region()  # TODO: return regions in step()
+            )
+            if first_sensor_module:
+                self._ms_percept = sm_output
+            if sm_output is not None and sm_output.pass_message:
+                # We have a message and it should be processed by an LM
+                if sm_output.location is not None and sm_output.process_features_in_lm:
+                    # Message contains location, split into new Location message
+                    self._sm_locations[sensor_module.sensor_module_id] = Location(
+                        location=sm_output.location,
+                        sender_id=sm_output.sender_id,
+                        sender_type=sm_output.sender_type,
+                    )
+                if sm_output.process_features_in_lm:
+                    # Message contains features to be processed by LM
+                    self._sm_percepts[sensor_module.sensor_module_id] = sm_output
+
+    def attention_filter_sm_percepts(self) -> None:
+        regions = list(self._sm_regions.values())
+        self._sm_percepts = self._attention_system.filter_sm_percepts(
+            self._sm_percepts, regions
+        )
+
+    def path_integrate(self) -> None:
+        for lm in self.learning_modules:
+            sensor_module_ids = self._sm_location_inputs.get(lm.learning_module_id, [])
+            locations: list[Location] = []
+            for sensor_module_id in sensor_module_ids:
+                location = self._sm_locations.get(sensor_module_id)
+                if location is not None:
+                    locations.append(location)
+            if locations:
+                lm.path_integrate(locations)
+
+    def aggregate_sensory_inputs(self) -> None:
         # Aggregate LM outputs here to be input to higher level LM at next step
         learning_module_outputs = []
         for learning_module in self.learning_modules:
             lm_out = learning_module.get_output()
             learning_module_outputs.append(lm_out)
-        self.sensor_module_outputs = sensor_module_outputs
-        # TODO: Maybe combine the two?
         self.learning_module_outputs = learning_module_outputs
 
     def motor_only_step(
@@ -193,7 +325,9 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
+
+        self.aggregate_sensory_inputs()
         # For each of the learning modules, update the list of processed
         # steps, and the stepwise target object
         for ii in range(len(self.learning_modules)):
@@ -224,9 +358,18 @@ class MontyBase(Monty):
         Returns:
             Sensory inputs to the LM.
         """
-        sensory_inputs_from_sms = [
-            self.sensor_module_outputs[j] for j in self.sm_to_lm_matrix[lm_id]
-        ]
+        learning_module_id = self.learning_modules[lm_id].learning_module_id
+        sensor_module_ids = self._sm_percept_inputs.get(learning_module_id)
+        sensory_inputs_from_sms = []
+        if sensor_module_ids is not None:
+            for sensor_module_id in sensor_module_ids:
+                message = (
+                    self._sm_percepts.get(sensor_module_id)
+                    if sensor_module_id is not None
+                    else None
+                )
+                if message is not None:
+                    sensory_inputs_from_sms.append(message)
         if self.lm_to_lm_matrix is not None:
             sensory_inputs_from_lms = [
                 self.learning_module_outputs[j] for j in self.lm_to_lm_matrix[lm_id]
@@ -322,7 +465,7 @@ class MontyBase(Monty):
             ctx,
             observations,
             proprioceptive_state,
-            self.sensor_module_outputs[0],
+            self._ms_percept,
             self._goals,
         )
 
