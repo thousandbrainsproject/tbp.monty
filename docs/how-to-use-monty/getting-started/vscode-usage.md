@@ -51,6 +51,6 @@ The unit tests can be run directly in VS Code:
 
 ![](../../figures/how-to-use-monty/vscode_tests_ready.png)
 
-This will take some time, about 10 minutes on an 8-core CPU for example:
+This will take about a minute on an 8-core CPU for example:
 
 ![](../../figures/how-to-use-monty/vscode_tests_passed.png)
