@@ -76,7 +76,7 @@ class ProfileExperimentMixinTest(TestCase):
             exp.experiment_mode = ExperimentMode.TRAIN
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.env_interface = exp.train_env_interface
-            exp.run_episode()
+            exp.try_run_episode()
 
         self.assertSetEqual(
             self.get_profile_files(),
