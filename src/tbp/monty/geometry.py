@@ -51,7 +51,7 @@ def scipy_rotations_approx_equal(
     a: ScipyRotation,
     b: ScipyRotation,
     tol: float = ROTATION_TOLERANCE_RADIANS,
-) -> np.bool | npt.NDArray[np.bool_]:
+) -> np.bool | npt.NDArray[np.bool]:
     """Backport of `scipy.spatial.transform.Rotation.approx_equal`.
 
     Args:
@@ -60,8 +60,9 @@ def scipy_rotations_approx_equal(
         tol: Absolute tolerance, expressed in radians.
 
     Returns:
-        True if the angular delta between `a` and `b` is within tolerance. False
-        otherwise. If `a` and `b` are non-single, returns an array of booleans.
+        True if the angular delta between `a` and `b` is less than or equal to `tol`.
+        False otherwise. If `a` and/or `b` are non-single, returns an array with
+        dtype `np.bool`.
     """
     return (b * a.inv()).magnitude() <= tol
 
@@ -299,7 +300,7 @@ class Rotation:
         self,
         other: Rotation,
         tol: float = ROTATION_TOLERANCE_RADIANS,
-    ) -> np.bool | np.ndarray:
+    ) -> np.bool | npt.NDArray[np.bool]:
         """Check if this rotation is approximately equal to another rotation.
 
         Args:
@@ -307,8 +308,9 @@ class Rotation:
             tol: Absolute tolerance, expressed in radians.
 
         Returns:
-            True if the angular delta between `a` and `b` is within tolerance. False
-            otherwise. If `a` and `b` are non-single, returns an array of booleans.
+            True if the angular delta between `self` and `other` is less than or equal
+            to `tol`. False otherwise. If `self` and/or `other` are non-single,
+            returns an array with dtype `np.bool`.
         """
         return scipy_rotations_approx_equal(
             self._rot,
