@@ -1164,7 +1164,7 @@ class EvidenceGraphLM(GraphLM):
             The pose as an OrientationMatrix.
         """
         if pose is None:
-            return OrientationMatrix(np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]]))
+            return OrientationMatrix(np.identity(3))
 
         return OrientationMatrix(pose.as_matrix().T)
 
