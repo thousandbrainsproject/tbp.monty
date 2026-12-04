@@ -435,7 +435,7 @@ class GraphGoalGenerator(GoalGenerator):
             # Subtract 1 as the Goal was actually set (and potentially achieved)
             # on the previous step, we are simply first checking it now
 
-            match_step = self.parent_lm.buffer.get_num_matching_steps() - 1
+            match_step = self.parent_lm.buffer.get_num_processed_steps() - 1
             self.output_goal.info["achieved"] = output_goal_achieved
             self.output_goal.info["matching_step_when_output_goal_set"] = match_step
             self.parent_lm.buffer.update_stats(
