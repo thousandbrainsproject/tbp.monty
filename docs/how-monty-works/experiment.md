@@ -17,7 +17,7 @@ In reality an agent interacts continuously with the world and time is not explic
 
   - **monty_matching_step** (`model.matching_steps`): At least one LM performed a matching step (updating its possible matches using an observation). There are also exploratory steps which do not update possible matches and only store an observation in the LMs buffer. These are not counted here.
 
-  - **num_steps** (`lm.buffer.get_num_matching_steps`): Number of matching steps that a specific LM performed.
+  - **num_steps** (`lm.buffer.get_num_processed_steps`): Number of steps a specific LM has processed input since episode start.
 
   - **lm_step** (`max(num_steps)`): Number of matching steps performed by the LM that took the most steps.
 

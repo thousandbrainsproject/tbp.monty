@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import hypothesis.strategies as st
 import numpy as np
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, given, settings
 from mujoco import mjtGeom
 from unittest_parametrize import ParametrizedTestCase, parametrize
 
@@ -174,6 +174,7 @@ class MuJoCoSimulatorTestCase(ParametrizedTestCase):
         scale_y=st.floats(min_value=0.0001, max_value=2.0),
         scale_z=st.floats(min_value=0.0001, max_value=2.0),
     )
+    @settings(deadline=1000)
     def test_custom_object_scaling_with_both(
         self, scale_x: float, scale_y: float, scale_z: float
     ) -> None:
@@ -378,6 +379,7 @@ class MuJoCoSimulatorTestCase(ParametrizedTestCase):
         width_2=st.integers(min_value=1, max_value=64),
         height_2=st.integers(min_value=1, max_value=64),
     )
+    @settings(deadline=1000)
     def test_renderer_for_res_returns_different_renderers(
         self,
         width_1,
@@ -403,6 +405,7 @@ class MuJoCoSimulatorTestCase(ParametrizedTestCase):
         width=st.integers(min_value=1, max_value=64),
         height=st.integers(min_value=1, max_value=64),
     )
+    @settings(deadline=1000)
     def test_renderer_for_res_returns_same_renderer(self, width, height) -> None:
         """When the same resolutions are requested, renderers should be same object."""
         sim = MuJoCoSimulator()

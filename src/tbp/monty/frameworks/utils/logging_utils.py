@@ -576,7 +576,7 @@ def get_graph_lm_episode_stats(lm):
     if (
         len(lm.buffer.on_object) > 0 and lm.buffer.on_object[0] != 0
     ):  # TODO: update this?
-        num_steps = lm.buffer.get_num_matching_steps()
+        num_steps = lm.buffer.get_num_processed_steps()
 
         location = np.array(lm.buffer.current_location())
         possible_matches = lm.get_possible_matches()
