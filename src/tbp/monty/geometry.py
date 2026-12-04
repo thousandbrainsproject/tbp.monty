@@ -18,7 +18,7 @@ from scipy.spatial.transform import Rotation as ScipyRotation
 from tbp.monty.math import ROTATION_TOLERANCE_RADIANS
 
 
-def to_scalar_last(wxyz: npt.ArrayLike) -> np.ndarray:
+def to_scalar_last(wxyz: npt.ArrayLike) -> npt.NDArray[np.float64]:
     """Convert a quaternion from scalar-first (wxyz) to scalar-last (xyzw) order.
 
     This is a helper function for the `Rotation` class extracted for testing purposes.
@@ -29,10 +29,10 @@ def to_scalar_last(wxyz: npt.ArrayLike) -> np.ndarray:
     Returns:
         Array of shape (4,) or (N, 4) in scalar-last (xyzw) order.
     """
-    return np.asarray(wxyz)[..., [1, 2, 3, 0]]
+    return np.asarray(wxyz, dtype=np.float64)[..., [1, 2, 3, 0]]
 
 
-def to_scalar_first(xyzw: npt.ArrayLike) -> np.ndarray:
+def to_scalar_first(xyzw: npt.ArrayLike) -> npt.NDArray[np.float64]:
     """Convert a quaternion from scalar-last (xyzw) to scalar-first (wxyz) order.
 
     This is a helper function for the `Rotation` class extracted for testing purposes.
@@ -44,14 +44,14 @@ def to_scalar_first(xyzw: npt.ArrayLike) -> np.ndarray:
         Array of shape (4,) or (N, 4) in scalar-first (wxyz) order.
 
     """
-    return np.asarray(xyzw)[..., [3, 0, 1, 2]]
+    return np.asarray(xyzw, dtype=np.float64)[..., [3, 0, 1, 2]]
 
 
 def scipy_rotations_approx_equal(
     a: ScipyRotation,
     b: ScipyRotation,
     tol: float = ROTATION_TOLERANCE_RADIANS,
-) -> bool | np.ndarray:
+) -> np.bool | npt.NDArray[np.bool_]:
     """Backport of `scipy.spatial.transform.Rotation.approx_equal`.
 
     Args:
@@ -105,14 +105,14 @@ class Rotation:
     ) -> Rotation:
         return Rotation(ScipyRotation.from_euler(seq, angles, degrees=degrees))
 
-    def as_euler(self, seq: str, degrees: bool = False) -> np.ndarray:
+    def as_euler(self, seq: str, degrees: bool = False) -> npt.NDArray[np.float64]:
         return self._rot.as_euler(seq, degrees=degrees)
 
     @staticmethod
     def from_matrix(matrix: npt.ArrayLike) -> Rotation:
         return Rotation(ScipyRotation.from_matrix(matrix))
 
-    def as_matrix(self) -> np.ndarray:
+    def as_matrix(self) -> npt.NDArray[np.float64]:
         return self._rot.as_matrix()
 
     @staticmethod
@@ -136,7 +136,6 @@ class Rotation:
         try:
             # If the conversion to scalar-last fails because it has the wrong shape,
             # we want to raise the same type of error scipy would.
-            quat = np.asarray(quat)
             xyzw = to_scalar_last(quat)
         except IndexError as e:
             raise ValueError(
@@ -144,7 +143,7 @@ class Rotation:
             ) from e
         return Rotation(ScipyRotation.from_quat(xyzw))
 
-    def as_quat(self) -> np.ndarray:
+    def as_quat(self) -> npt.NDArray[np.float64]:
         """The (scalar-first) quaternion representation.
 
         This methods differs substantially from
@@ -161,7 +160,7 @@ class Rotation:
     def from_rotvec(rotvec: npt.ArrayLike, degrees: bool = False) -> Rotation:
         return Rotation(ScipyRotation.from_rotvec(rotvec, degrees=degrees))
 
-    def as_rotvec(self, degrees: bool = False) -> np.ndarray:
+    def as_rotvec(self, degrees: bool = False) -> npt.NDArray[np.float64]:
         return self._rot.as_rotvec(degrees=degrees)
 
     @staticmethod
@@ -204,8 +203,7 @@ class Rotation:
         a: npt.ArrayLike,
         b: npt.ArrayLike,
         weights: npt.ArrayLike | None = None,
-        return_sensitivity: bool = False,
-    ) -> tuple[Rotation, float] | tuple[Rotation, float, np.ndarray]:
+    ) -> tuple[Rotation, np.float64]:
         """Estimate a rotation to optimally align two sets of vectors.
 
         For full details, see
@@ -218,18 +216,14 @@ class Rotation:
               observations. If None (default), then all values in weights are assumed
               to be 1. One and only one weight may be infinity, and weights must be
               positive.
-            return_sensitivity: Whether to return the sensitivity matrix. See Notes for
-              details. Default is False.
 
         Returns:
             rotation : Best estimate of the `Rotation` that transforms `b` to `a`.
             rssd : Square root of the weighted sum of the squared distances between
               the given sets of vectors.
-            sensitivity_matrix : Sensitivity matrix of the estimated rotation estimate.
-              See scipy documentation (link above) for details.
         """
-        result = ScipyRotation.align_vectors(a, b, weights, return_sensitivity)
-        return (Rotation(result[0]), *result[1:])
+        rot, rssd = ScipyRotation.align_vectors(a, b, weights, return_sensitivity=False)
+        return (Rotation(rot), rssd)
 
     def inv(self) -> Rotation:
         """Create a new `Rotation` that is the inverse of this `Rotation`.
@@ -240,19 +234,16 @@ class Rotation:
             The new `Rotation` object.
 
         Examples:
-            TODO: The use of `bool()` in the example below is to work around newer
-              versions of NumPy changing the representation of `np.True_`, in a
-              backwards-compatible way. Remove it and update the test once we fully
-              upgrade to Python 3.13.
-
             >>> fwd = Rotation.from_euler("y", -np.pi/6)  # yaw right 30°
             >>> inv = fwd.inv()
-            >>> bool(inv.inv().approx_equal(fwd))
-            True
+            >>> inv.inv().approx_equal(fwd)
+            np.True_
         """
         return Rotation(self._rot.inv())
 
-    def apply(self, vectors: npt.ArrayLike, inverse: bool = False) -> np.ndarray:
+    def apply(
+        self, vectors: npt.ArrayLike, inverse: bool = False
+    ) -> npt.NDArray[np.float64]:
         """Apply this rotation to a set of vectors.
 
         If the original frame rotates to the final frame by this rotation,
@@ -298,7 +289,7 @@ class Rotation:
         """
         return self._rot.apply(vectors, inverse=inverse)
 
-    def magnitude(self) -> float | np.ndarray:
+    def magnitude(self) -> np.float64 | npt.NDArray[np.float64]:
         return self._rot.magnitude()
 
     def mean(self, weights: npt.ArrayLike | None = None) -> Rotation:
@@ -308,7 +299,7 @@ class Rotation:
         self,
         other: Rotation,
         tol: float = ROTATION_TOLERANCE_RADIANS,
-    ) -> bool | np.ndarray:
+    ) -> np.bool | np.ndarray:
         """Check if this rotation is approximately equal to another rotation.
 
         Args:
