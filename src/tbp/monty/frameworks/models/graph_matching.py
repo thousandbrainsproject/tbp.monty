@@ -18,7 +18,7 @@ import numpy.typing as npt
 import torch
 
 from tbp.monty import telemetry
-from tbp.monty.cmp import AttentionRegion, Goal, Message, location_mean
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import (
@@ -468,6 +468,10 @@ class GraphLM(LearningModule):
             self.primary_target_rotation_quat = primary_target.quat_rotation
         self.stepwise_target_object = None
         self.stepwise_targets_list = []
+
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        # No path integration is performed in this LM.
+        pass
 
     def matching_step(
         self,

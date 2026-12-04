@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from typing import Any
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
@@ -25,7 +25,7 @@ __all__ = ["FakeLearningModule"]
 class FakeLearningModule(LearningModule):
     """Dummy placeholder class used only for tests."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.test_attr_1 = True
         self.test_attr_2 = True
 
@@ -61,13 +61,13 @@ class FakeLearningModule(LearningModule):
     ) -> None:
         pass
 
-    def update_ltm_from_stm(self):
+    def update_ltm_from_stm(self) -> None:
         pass
 
-    def fixme_update_ground_truth(self):
+    def fixme_update_ground_truth(self) -> None:
         pass
 
-    def set_experiment_mode(self, mode: ExperimentMode):
+    def set_experiment_mode(self, mode: ExperimentMode) -> None:
         pass
 
     def propose_goals(self) -> list[Goal]:
@@ -77,4 +77,7 @@ class FakeLearningModule(LearningModule):
         return AttentionRegion.empty()
 
     def get_output(self) -> Message | None:
+        pass
+
+    def path_integrate(self, messages: Collection[Location]) -> None:
         pass

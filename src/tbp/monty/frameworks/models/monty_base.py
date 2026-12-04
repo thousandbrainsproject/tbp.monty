@@ -300,6 +300,17 @@ class MontyBase(Monty):
             self._sm_percepts, regions
         )
 
+    def path_integrate(self) -> None:
+        for lm in self.learning_modules:
+            sensor_module_ids = self._sm_location_inputs.get(lm.learning_module_id, [])
+            locations: list[Location] = []
+            for sensor_module_id in sensor_module_ids:
+                location = self._sm_locations.get(sensor_module_id)
+                if location is not None:
+                    locations.append(location)
+            if locations:
+                lm.path_integrate(locations)
+
     def aggregate_sensory_inputs(self) -> None:
         # Aggregate LM outputs here to be input to higher level LM at next step
         learning_module_outputs = []

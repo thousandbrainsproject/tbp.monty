@@ -16,7 +16,7 @@ from typing import Any, Protocol
 import numpy as np
 import numpy.typing as npt
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.monty import ExperimentMonty
@@ -106,6 +106,8 @@ class RuntimeMonty(Protocol):
         """
         ...
 
+    def path_integrate(self) -> None: ...
+
     def step_sensor_modules(
         self,
         ctx: RuntimeContext,
@@ -143,6 +145,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
         self.attention_filter_sm_percepts()
+        self.path_integrate()
 
         self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
@@ -345,6 +348,8 @@ class RuntimeLearningModule(Protocol):
         For example, getting initial hypotheses.
         """
         ...
+
+    def path_integrate(self, messages: Collection[Location]) -> None: ...
 
 
 class LearningModule(

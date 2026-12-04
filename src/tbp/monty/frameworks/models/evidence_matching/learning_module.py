@@ -15,13 +15,13 @@ import logging
 import threading
 import time
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Collection
 
 import numpy as np
 import numpy.typing as npt
 from scipy.spatial import KDTree
 
-from tbp.monty.cmp import Message, location_mean
+from tbp.monty.cmp import Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
@@ -350,16 +350,27 @@ class EvidenceGraphLM(GraphLM):
         super().reset_stm()
         self._init_EvidenceGraphLM()
 
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        if self.buffer.last_location is None:
+            return
+
+        current_location = location_mean(messages)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
+        displacement = current_location - self.buffer.last_location
+        for graph_id, hypotheses in self._hypotheses.items():
+            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
+                hypotheses, displacement, graph_id
+            )
+        self.buffer.last_location = current_location.copy()
+
     def matching_step(
         self,
         ctx: RuntimeContext,
         percepts: Sequence[Message],
     ) -> None:
         """Update the possible matches given an observation."""
-        if is_location_only_step(percepts):
-            self._displace_hypotheses(percepts)
-            return
-
         first_movement_detected = self._agent_moved_since_reset()
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
@@ -391,10 +402,6 @@ class EvidenceGraphLM(GraphLM):
         percepts: Sequence[Message],
     ) -> None:
         """Step without trying to recognize object (updating possible matches)."""
-        if is_location_only_step(percepts):
-            self._displace_hypotheses(percepts)
-            return
-
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
@@ -880,30 +887,6 @@ class EvidenceGraphLM(GraphLM):
             self.possible_matches = self._threshold_possible_matches()
             self.previous_mlh = self.current_mlh
             self.current_mlh = self._calculate_most_likely_hypothesis()
-
-    def _displace_hypotheses(self, percepts: Sequence[Message]) -> None:
-        """Displace all hypotheses by the movement since the last location.
-
-        Evidence is not changed, so the MLH identity is invariant under displacement.
-        Updates `self.buffer.last_location` to the current location.
-
-        Args:
-            percepts: Percepts for the current location-only step.
-        """
-        if self.buffer.last_location is None:
-            return
-
-        sm_percepts = [p for p in percepts if p.is_from_sm()]
-        current_location = location_mean(sm_percepts)
-        assert current_location is not None, (
-            "Should have at least one sensor module percept with location"
-        )
-        displacement = current_location - self.buffer.last_location
-        for graph_id, hypotheses in self._hypotheses.items():
-            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
-                hypotheses, displacement, graph_id
-            )
-        self.buffer.last_location = current_location.copy()
 
     def _update_evidence(
         self,
