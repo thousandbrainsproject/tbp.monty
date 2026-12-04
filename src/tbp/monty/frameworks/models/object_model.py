@@ -147,15 +147,17 @@ class GraphObjectModel(ObjectModel):
     # ------------------ Getters & Setters ---------------------
     # Keep original properties of graphs for backward compatibility.
     @property
-    def x(self):
+    def x(self) -> npt.NDArray[np.floating] | None:
         # TODO: How do we want to deal with self._graph being None?
         if self._graph is not None:
             return self._graph.x
+        return None
 
     @property
-    def pos(self):
+    def pos(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None:
             return self._graph.pos
+        return None
 
     @property
     def norm(self):
@@ -525,14 +527,16 @@ class GridObjectModel(ObjectModel):
 
     # ------------------ Getters & Setters ---------------------
     @property
-    def x(self):
+    def x(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None:
             return self._graph.x
+        return None
 
     @property
-    def pos(self):
+    def pos(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None:
             return self._graph.pos
+        return None
 
     @property
     def feature_mapping(self):

@@ -476,20 +476,17 @@ class ObjectModel(Protocol):
 
     How a model is built and updated is specific to each implementation, so
     build_model and update_model are not part of this protocol.
-
-    Return types of x and pos are left unannotated because implementations return
-    either torch tensors or numpy arrays.
     """
 
     object_id: str
 
     @property
-    def x(self):
+    def x(self) -> npt.NDArray[np.floating] | None:
         """Node features, one row per node. None if no graph is stored yet."""
         ...
 
     @property
-    def pos(self):
+    def pos(self) -> npt.NDArray[np.floating] | None:
         """Node locations, shape (num_nodes, 3). None if no graph is stored yet."""
         ...
 
