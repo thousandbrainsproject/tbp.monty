@@ -326,7 +326,6 @@ class MontyBase(Monty):
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
-        self.attention_filter_sm_percepts()
 
         self.aggregate_sensory_inputs()
         # For each of the learning modules, update the list of processed

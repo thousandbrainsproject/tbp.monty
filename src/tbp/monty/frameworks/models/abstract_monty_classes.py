@@ -147,6 +147,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         self.attention_filter_sm_percepts()
         self.path_integrate()
 
+        # -- to be replaced below here
         self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
         self._vote()
@@ -170,7 +171,9 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
         self.attention_filter_sm_percepts()
+        self.path_integrate()
 
+        # -- to be replaced below here
         self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
         self._pass_goals()
