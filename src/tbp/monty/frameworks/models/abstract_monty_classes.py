@@ -64,6 +64,8 @@ class Observations(dict[AgentID, AgentObservations]):
 class RuntimeMonty(Protocol):
     """Runtime interface to Monty."""
 
+    def attention_filter_sm_percepts(self) -> None: ...
+
     def step(
         self,
         ctx: RuntimeContext,
@@ -140,6 +142,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             proprioceptive_state: The proprioceptive state from the environment.
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
 
         self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)
@@ -163,6 +166,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             proprioceptive_state: The proprioceptive state from the environment.
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
 
         self.aggregate_sensory_inputs()
         self._step_learning_modules(ctx)

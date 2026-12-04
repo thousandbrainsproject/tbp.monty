@@ -294,6 +294,12 @@ class MontyBase(Monty):
                     # Message contains features to be processed by LM
                     self._sm_percepts[sensor_module.sensor_module_id] = sm_output
 
+    def attention_filter_sm_percepts(self) -> None:
+        regions = list(self._sm_regions.values())
+        self._sm_percepts = self._attention_system.filter_sm_percepts(
+            self._sm_percepts, regions
+        )
+
     def aggregate_sensory_inputs(self) -> None:
         # Aggregate LM outputs here to be input to higher level LM at next step
         learning_module_outputs = []
@@ -309,6 +315,7 @@ class MontyBase(Monty):
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
 
         self.aggregate_sensory_inputs()
         # For each of the learning modules, update the list of processed
