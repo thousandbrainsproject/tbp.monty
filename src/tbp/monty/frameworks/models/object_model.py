@@ -373,7 +373,7 @@ class GridObjectModel(ObjectModel):
     """Object model constrained by a voxel grid.
 
     Observations are sorted into grids of fixed size and resolution.
-    Graph (a NumpyGraph without edges) is built from the most observed voxels.
+    A NumpyGraph without edges is built from the most observed voxels.
 
     TODO: General cleanups that require more changes in other code
         - remove node_ids from input_channels and have as graph attribute
