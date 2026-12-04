@@ -13,6 +13,7 @@ import datetime
 import logging
 import logging.config
 import pprint
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Self, cast
 
@@ -34,9 +35,6 @@ from tbp.monty.experiment.recognition_strategy import (
     StepType,
 )
 from tbp.monty.frameworks.actions.actions import Action
-from tbp.monty.frameworks.environments.positioning_procedures import (
-    ObjectNotVisibleError,
-)
 from tbp.monty.frameworks.experiments.hooks import NoOpStepHook, StepHook
 from tbp.monty.frameworks.experiments.logger_args import LoggerArgs
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
@@ -52,6 +50,19 @@ from tbp.monty.memento import Memento
 __all__ = ["MontyExperiment"]
 
 logger = logging.getLogger("tbp.monty")
+
+
+@dataclass
+class PreEpisodeResult:
+    """Result of the pre-episode setup."""
+
+    proceed: bool = True
+    """Whether to proceed with the episode after pre-episode setup.
+
+    In some cases, we may want to move on to another episode without terminating the
+    experiment. When `proceed` is False, the experiment should skip the current episode
+    and move on to the next one without terminating.
+    """
 
 
 class MontyExperiment:
@@ -95,9 +106,6 @@ class MontyExperiment:
         self.experiment_mode = ExperimentMode.TRAIN
         self.n_eval_epochs = config["n_eval_epochs"]
         self.n_train_epochs = config["n_train_epochs"]
-        self.skip_on_object_not_visible = config.get(
-            "skip_on_object_not_visible", False
-        )
         if config["model_name_or_path"]:
             self.model_path = Path(config["model_name_or_path"])
         else:
@@ -454,8 +462,12 @@ class MontyExperiment:
             self.model.reset()
         self.model.set_experiment_mode(self.experiment_mode)
 
-    def pre_episode(self) -> None:
-        """Call pre_episode on elements in experiment and set mode."""
+    def pre_episode(self) -> PreEpisodeResult:
+        """Call pre_episode on elements in experiment and set mode.
+
+        Returns:
+            PreEpisodeResult: Indicates whether to proceed with the episode.
+        """
         self._recognition_ctx = RecognitionContext(mode=self.experiment_mode)
 
         if self.experiment_mode is ExperimentMode.TRAIN:
@@ -480,31 +492,12 @@ class MontyExperiment:
         if self.show_sensor_output:
             self.live_plotter.initialize_online_plotting()
 
-    def run_episode(self) -> None:
-        """Run an episode, optionally skipping invisible training targets at setup.
+        return PreEpisodeResult()
 
-        Raises:
-            ObjectNotVisibleError: If positioning sees no target and skipping is
-                disabled, or the episode is an evaluation episode.
-        """
-        try:
-            self.pre_episode()
-        except ObjectNotVisibleError as error:
-            if (
-                not self.skip_on_object_not_visible
-                or self.experiment_mode is not ExperimentMode.TRAIN
-            ):
-                raise
-            target = self.env_interface.primary_target
-            logger.warning(
-                "Skipping training pose: object=%s position=%s rotation=%s reason=%s",
-                target.object_name,
-                target.position,
-                target.euler_rotation,
-                error,
-            )
-            self.train_episodes += 1
-            self.env_interface.post_episode()
+    def try_run_episode(self) -> None:
+        """Try to run an episode, depending on pre_episode setup."""
+        result = self.pre_episode()
+        if not result.proceed:
             return
         self.run_episode_steps()
         self.post_episode()
@@ -634,20 +627,20 @@ class MontyExperiment:
         if isinstance(self.env_interface, SaccadeOnImageFromStreamInterface):
             try:
                 while True:
-                    self.run_episode()
+                    self.try_run_episode()
             except KeyboardInterrupt:
                 logger.info("Data streaming interrupted. Stopping experiment.")
         elif isinstance(self.env_interface, SaccadeOnImageInterface):
             num_episodes = len(self.env_interface.scenes)
             for _ in range(num_episodes):
-                self.run_episode()
+                self.try_run_episode()
         elif isinstance(self.env_interface, OneObjectPerEpisodeInterface):
             for object_name in self.env_interface.object_names:
                 logger.info(f"Running a simulation to model object: {object_name}")
-                self.run_episode()
+                self.try_run_episode()
         else:
             logger.info("Running single episode")
-            self.run_episode()
+            self.try_run_episode()
 
         self.post_epoch()
 

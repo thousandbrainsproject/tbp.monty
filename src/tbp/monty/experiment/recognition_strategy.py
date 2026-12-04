@@ -16,13 +16,14 @@ from enum import Enum
 from typing import Protocol, Self
 
 from tbp.monty import telemetry
-from tbp.monty.experiment.match_criteria import MatchCriterion
+from tbp.monty.experiment.match_criteria import MatchCriterion as Criterion
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import LearningModule
 from tbp.monty.telemetry.schemas import TelemetryEvent
 
 __all__ = [
     "Any",
+    "MatchCriterion",
     "MaxTotalSteps",
     "MaximumSteps",
     "MinEvalMaxTotalSteps",
@@ -35,6 +36,7 @@ __all__ = [
     "RecognitionResult",
     "RecognitionStrategy",
     "StepLimit",
+    "StepType",
 ]
 
 logger = logging.getLogger(__name__)
@@ -391,19 +393,19 @@ class StepLimit(RecognitionStrategy):
         return result
 
 
-class MatchCriteria(RecognitionStrategy):
-    """The `self.learning_modules` meet the configured `match_criteria`."""
+class MatchCriterion(RecognitionStrategy):
+    """The `learning_modules` meet the configured `criterion`."""
 
-    _match_criterion: MatchCriterion
+    _criterion: Criterion
     """The criterion the learning modules must satisfy."""
 
-    def __init__(self: Self, match_criterion: MatchCriterion) -> None:
+    def __init__(self: Self, criterion: Criterion) -> None:
         """Initialize the strategy with the given match criterion.
 
         Args:
-            match_criterion: The criterion the learning modules must satisfy.
+            criterion: The criterion the learning modules must satisfy.
         """
-        self._match_criterion = match_criterion
+        self._criterion = criterion
 
     def __call__(
         self: Self,
@@ -414,10 +416,10 @@ class MatchCriteria(RecognitionStrategy):
         terminal_states: dict[str, str | None] = {
             lm.learning_module_id: lm.terminal_state for lm in learning_modules
         }
-        is_done = self._match_criterion(terminal_states)
+        is_done = self._criterion(terminal_states)
         if is_done:
             logger.info(
-                "MatchCriteria is done, with terminal_states=%s",
+                "MatchCriterion is done, with terminal_states=%s",
                 terminal_states,
             )
         return RecognitionResult(is_done=is_done, time_out_lms=is_done)
@@ -575,14 +577,14 @@ class MontyForGraphMatchingSetStepTypeAndCheckIfDone(RecognitionStrategy):
     specific needs or reuse some of the simpler existing strategies.
     """
 
-    _match_criterion: MatchCriterion
+    _match_criterion: Criterion
     _min_train_steps: int
     _min_eval_steps: int
     _num_exploratory_steps: int
 
     def __init__(
         self: Self,
-        match_criterion: MatchCriterion,
+        match_criterion: Criterion,
         min_train_steps: int,
         min_eval_steps: int,
         num_exploratory_steps: int,

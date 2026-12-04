@@ -13,6 +13,7 @@ import logging
 
 from tbp.monty.frameworks.experiments.monty_experiment import (
     MontyExperiment,
+    PreEpisodeResult,
 )
 
 __all__ = ["MontyObjectRecognitionExperiment"]
@@ -32,8 +33,8 @@ class MontyObjectRecognitionExperiment(MontyExperiment):
     RGBA sensor and an up-close "patch" depth sensor.
     """
 
-    def pre_episode(self) -> None:
-        super().pre_episode()
+    def pre_episode(self) -> PreEpisodeResult:
+        result = super().pre_episode()
 
         # Pass the primary target object and the mapping from semantic IDs to labels
         # to the Monty model for logging and reporting evaluation results.
@@ -44,3 +45,5 @@ class MontyObjectRecognitionExperiment(MontyExperiment):
             )
         else:
             self.model.fixme_set_ground_truth(self.env_interface.primary_target)
+
+        return result

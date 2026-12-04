@@ -366,6 +366,16 @@ class Rotation:
 
 
 @dataclass
+class SurfaceNormal:
+    """Surface normal vector."""
+
+    value: npt.NDArray[np.float64]
+    """
+    Vector of shape (3,) representing the surface normal.
+    """
+
+
+@dataclass
 class SurfacePoseVectors:
     """Surface normal, and two principal curvature vectors."""
 
@@ -406,24 +416,6 @@ class OrientationMatrix:
     Rotation Matrix of shape (3, 3) representing [x_axis, y_axis, z_axis] of object
     orientation.
     """
-
-    def flatten(self) -> npt.NDArray[np.float64]:
-        """Return a new (9,) row-major copy of `value` for flat feature storage."""
-        return self.value.flatten()
-
-
-@dataclass
-class GazeDirection:
-    """Matrix containing a gaze goal in the negative direction of surface normal."""
-
-    value: npt.NDArray[np.float64]
-    """
-    Matrix of shape (3, 3) representing [- surface_normal, NaN, NaN].
-    """
-
-    @property
-    def direction(self) -> npt.NDArray[np.float64]:
-        return self.value[0]
 
     def flatten(self) -> npt.NDArray[np.float64]:
         """Return a new (9,) row-major copy of `value` for flat feature storage."""
