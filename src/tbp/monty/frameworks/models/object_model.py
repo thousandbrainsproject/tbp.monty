@@ -147,15 +147,17 @@ class GraphObjectModel(ObjectModel):
     # ------------------ Getters & Setters ---------------------
     # Keep original properties of graphs for backward compatibility.
     @property
-    def x(self):
+    def x(self) -> npt.NDArray[np.floating] | None:
         # TODO: How do we want to deal with self._graph being None?
         if self._graph is not None:
             return self._graph.x
+        return None
 
     @property
-    def pos(self):
+    def pos(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None:
             return self._graph.pos
+        return None
 
     @property
     def norm(self):
@@ -369,13 +371,11 @@ class GridTooSmallError(Exception):
     pass
 
 
-class GridObjectModel(GraphObjectModel):
-    """Model of an object and all its functions.
+class GridObjectModel(ObjectModel):
+    """Object model constrained by a voxel grid.
 
-    This model has the same basic functionality as the NumpyGraph models used in older
-    LM versions. On top of that we now have a grid representation of the object that
-    constrains the model size and resolution. Additionally, this model class implements
-    a lot of functionality that was previously implemented in the graph_utils.py file.
+    Observations are sorted into grids of fixed size and resolution.
+    A NumpyGraph without edges is built from the most observed voxels.
 
     TODO: General cleanups that require more changes in other code
         - remove node_ids from input_channels and have as graph attribute
@@ -526,6 +526,40 @@ class GridObjectModel(GraphObjectModel):
         return nearest_node_ids
 
     # ------------------ Getters & Setters ---------------------
+    @property
+    def x(self) -> npt.NDArray[np.floating] | None:
+        if self._graph is not None:
+            return self._graph.x
+        return None
+
+    @property
+    def pos(self) -> npt.NDArray[np.floating] | None:
+        if self._graph is not None:
+            return self._graph.pos
+        return None
+
+    @property
+    def feature_mapping(self):
+        if self._graph is not None:
+            return self._graph.feature_mapping
+
+    @property
+    def num_nodes(self):
+        return len(self._graph.pos) if self._graph is not None else 0
+
+    @property
+    def num_features(self) -> int:
+        return self._graph.num_features
+
+    @property
+    def feature_ids_in_graph(self):
+        if self._graph is not None:
+            return self._graph.feature_mapping.keys()
+
+    def get_values_for_feature(self, feature):
+        feature_cols = slice(*self.feature_mapping[feature])
+        return self.x[:, feature_cols]
+
     def set_graph(self, graph):
         """Set self._graph property from the given graph."""
         if self.use_original_graph:
