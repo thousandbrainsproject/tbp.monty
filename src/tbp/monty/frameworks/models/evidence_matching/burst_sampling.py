@@ -672,7 +672,7 @@ class BurstSamplingHypothesesUpdater:
 
             # TODO: Replace with match statement
             if isinstance(sensed_directions, OrientationMatrix):
-                possible_s_d: list[npt.NDArray[np.float64]] = [sensed_directions]  # type: ignore[list-item]
+                possible_s_d: list[npt.NDArray[np.float64]] = [sensed_directions.value]
             elif isinstance(sensed_directions, SurfacePoseVectors):
                 possible_s_d = possible_sensed_directions(
                     sensed_directions, num_hyps_per_node
