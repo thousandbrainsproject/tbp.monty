@@ -152,52 +152,6 @@ class MontyForGraphMatching(MontyBase):
 
         self.load_state_dict(new_state_dict)
 
-    # ======================= Private ==========================
-    # ------------------- Main Algorithm -----------------------
-
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        """Collect inputs and step each learning module."""
-        for i in range(len(self.learning_modules)):
-            sensory_inputs = self._collect_inputs_to_lm(i)
-            # If LM has any inputs, take a step
-            if sensory_inputs:
-                self._set_stepwise_targets(self.learning_modules[i], sensory_inputs)
-
-                if self.step_type == "matching_step":
-                    input_channels = [obs.sender_id for obs in sensory_inputs]
-                    logger.info(
-                        f"Sending input from {input_channels}"
-                        f" to {self.learning_modules[i].learning_module_id}"
-                    )
-                lm_step_method = getattr(self.learning_modules[i], self.step_type)
-                assert callable(lm_step_method), f"{lm_step_method} must be callable"
-                lm_step_method(ctx, sensory_inputs)
-                if self.step_type == "matching_step":
-                    logger.debug(f"Stepping learning module {i}")
-
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=not is_location_only_step(sensory_inputs)
-                )
-            else:
-                if self.step_type == "matching_step":
-                    logger.info(f"Skipping step on learning module {i}")
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=False
-                )
-
-                """
-                Target-object remains unchanged if we're not passing information
-                to the LM
-                NOTE we may want to change this if we eventually want it to e.g.
-                classify when it's off an object (i.e. "off-object" is the target); this
-                could be done at the same time as we add better handling of off-object
-                observations
-                TODO make use of a buffer method to handle the below logging
-                """
-                self.learning_modules[i].stepwise_targets_list.append(
-                    self.learning_modules[i].stepwise_target_object
-                )
-
     def _combine_votes(self, votes_per_lm):
         """Combine outgoing votes using lm_to_lm_vote_matrix matrix.
 
@@ -315,31 +269,6 @@ class MontyForGraphMatching(MontyBase):
                 combined_votes.append(vote)
         return combined_votes
 
-    def _vote(self):
-        """Use lm_to_lm_vote_matrix to transmit votes between LMs."""
-        if self.lm_to_lm_vote_matrix is not None:
-            # Send out votes
-            votes_per_lm = []
-            for i in range(len(self.learning_modules)):
-                votes_per_lm.append(self.learning_modules[i].send_out_vote())
-
-            combined_votes = self._combine_votes(votes_per_lm)
-            # Receive votes
-            for i in range(len(self.learning_modules)):
-                logger.debug(f"------ Sending votes to LM {i} -------")
-                self.send_vote_to_lm(self.learning_modules[i], i, combined_votes)
-                self.update_stats_after_vote(self.learning_modules[i])
-
-        # Log possible matches
-        for lm in self.learning_modules:
-            pm = (
-                lm.get_possible_matches()
-                if lm.buffer.get_num_observations_on_object()
-                else []
-            )
-            logger.info(f"Possible matches for {lm.learning_module_id}: {pm}")
-
-    # ------------------------ Helper --------------------------
     def _set_stepwise_targets(self, lm, sensory_inputs):
         """Set the "stepwise" target for each learning module.
 

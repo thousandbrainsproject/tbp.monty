@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -37,9 +37,9 @@ class AttentionSystem(Protocol):
         self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
     ) -> dict[str, Message]: ...
 
-    def step(
-        self, goals: Sequence[Goal], regions: Sequence[AttentionRegion]
-    ) -> list[Goal]: ...
+    def filter_goals(
+        self, lm_goals: dict[str, Collection[Goal]], regions: Sequence[AttentionRegion]
+    ) -> dict[str, Collection[Goal]]: ...
 
     def reset(self) -> None: ...
 
@@ -54,12 +54,12 @@ class NoopAttentionSystem(AttentionSystem):
     ) -> dict[str, Message]:
         return sm_percepts
 
-    def step(
+    def filter_goals(
         self,
-        goals: Sequence[Goal],
+        lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],  # noqa: ARG002
-    ) -> list[Goal]:
-        return list(goals)
+    ) -> dict[str, Collection[Goal]]:
+        return lm_goals
 
     def reset(self) -> None:
         """Nothing to reset."""
@@ -117,18 +117,24 @@ class DefaultAttentionSystem(AttentionSystem):
         # TODO: Implement filtering logic based on attention regions.
         return sm_percepts
 
-    def step(
+    def filter_goals(
         self,
-        goals: Sequence[Goal],
+        lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],
-    ) -> list[Goal]:
+    ) -> dict[str, Collection[Goal]]:
         proposed_grid = self._voxelize_attention_regions(regions)
         self._telemetry.proposed_grid(proposed_grid)
         self._decay(self._grid)
         self._grid = DefaultAttentionSystem.expire(self._grid)
         self._grid = self._merge(self._grid, proposed_grid)
         self._telemetry.grid(self._grid)
-        return self._goal_filter(self._grid, goals)
+        for lm_id, lm_goals_list in lm_goals.items():
+            filtered_goals = self._goal_filter(self._grid, list(lm_goals_list))
+            if filtered_goals:
+                lm_goals[lm_id] = filtered_goals
+            else:
+                lm_goals.pop(lm_id, None)
+        return lm_goals
 
     def reset(self) -> None:
         self._grid = VoxelGrid.empty(self._voxel_size)

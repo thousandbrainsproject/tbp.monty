@@ -32,7 +32,7 @@ class NoopAttentionSystemTest(unittest.TestCase):
         self, goals: list[Goal], regions: list[AttentionRegion]
     ) -> None:
         system = NoopAttentionSystem()
-        filtered_goals = system.step(goals, regions)
+        filtered_goals = system.filter_goals(goals, regions)
         self.assertListEqual(filtered_goals, goals)
 
     @given(goals=goals(), regions=attention_regions())
@@ -40,11 +40,11 @@ class NoopAttentionSystemTest(unittest.TestCase):
         self, goals: list[Goal], regions: list[AttentionRegion]
     ) -> None:
         system = NoopAttentionSystem()
-        filtered_goals_1 = system.step(goals, regions)
+        filtered_goals_1 = system.filter_goals(goals, regions)
         self.assertListEqual(filtered_goals_1, goals)
 
         system.reset()
-        filtered_goals_2 = system.step(goals, regions)
+        filtered_goals_2 = system.filter_goals(goals, regions)
         self.assertListEqual(filtered_goals_1, filtered_goals_2)
 
     def test_state_dict_returns_empty_memento(self) -> None:
@@ -168,7 +168,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         regions: list[AttentionRegion],
     ) -> None:
         system = DefaultAttentionSystem(merge=MagicMock())
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), regions)
         mock_voxelize_attention_regions.assert_called_once_with(regions)
 
     @given(regions=attention_regions())
@@ -182,7 +182,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
     ) -> None:
         mock_telemetry = MagicMock()
         system = DefaultAttentionSystem(merge=MagicMock(), telemetry=mock_telemetry)
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), regions)
         mock_telemetry.proposed_grid.assert_called_once_with(
             mock_voxelize_attention_regions.return_value
         )
@@ -196,7 +196,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         system = DefaultAttentionSystem(decay=mock_decay)
         current_grid = system._grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), regions)
 
         mock_decay.assert_called_once_with(current_grid)
 
@@ -209,7 +209,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         system = DefaultAttentionSystem(merge=mock_merge)
         current_grid = system._grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), regions)
 
         mock_expire.assert_called_once_with(current_grid)
         mock_merge.assert_called_once_with(mock_expire.return_value, ANY)
@@ -230,7 +230,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_voxelize_attention_regions.return_value = sentinel.proposed_grid
         mock_expire.return_value = sentinel.current_grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), regions)
 
         mock_merge.assert_called_once_with(
             sentinel.current_grid, sentinel.proposed_grid
@@ -242,7 +242,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_telemetry = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge, telemetry=mock_telemetry)
 
-        system.step(MagicMock(), MagicMock())
+        system.filter_goals(MagicMock(), MagicMock())
 
         mock_telemetry.grid.assert_called_once_with(mock_merge.return_value)
 
@@ -255,7 +255,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_goal_filter = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge, goal_filter=mock_goal_filter)
 
-        result = system.step(goals, regions)
+        result = system.filter_goals(goals, regions)
 
         mock_goal_filter.assert_called_once_with(sentinel.grid, goals)
         self.assertEqual(result, mock_goal_filter.return_value)

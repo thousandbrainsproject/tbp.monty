@@ -298,6 +298,10 @@ class MontyBase(Monty):
             self._sm_percepts, regions
         )
 
+    def attention_filter_goals(self) -> None:
+        regions = list(self._lm_regions.values())
+        self._lm_goals = self._attention_system.filter_goals(self._lm_goals, regions)
+
     def path_integrate(self) -> None:
         for lm in self.learning_modules:
             sensor_module_ids = self._sm_location_inputs.get(lm.learning_module_id, [])
@@ -388,14 +392,6 @@ class MontyBase(Monty):
             goals,
         )
 
-    def aggregate_sensory_inputs(self) -> None:
-        # Aggregate LM outputs here to be input to higher level LM at next step
-        learning_module_outputs = []
-        for learning_module in self.learning_modules:
-            lm_out = learning_module.get_output()
-            learning_module_outputs.append(lm_out)
-        self.learning_module_outputs = learning_module_outputs
-
     def motor_only_step(
         self,
         ctx: RuntimeContext,
@@ -418,11 +414,6 @@ class MontyBase(Monty):
     def deal_with_time_out(self) -> None:
         """Call any functions and logging in case of a time out."""
         pass
-
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        for i in range(len(self.learning_modules)):
-            sensory_inputs = self._collect_inputs_to_lm(i)
-            getattr(self.learning_modules[i], self.step_type)(ctx, sensory_inputs)
 
     def _collect_inputs_to_lm(self, lm_id: int) -> list[Message]:
         """Use sm_to_lm_matrix and lm_to_lm_matrix to collect inputs to LM i.
@@ -490,59 +481,6 @@ class MontyBase(Monty):
             if lm_input.pass_message:
                 combined_inputs.append(lm_input)
         return combined_inputs
-
-    def _vote(self):
-        if self.lm_to_lm_vote_matrix is not None:
-            # Send out votes
-            votes_per_lm = []
-            for i in range(len(self.learning_modules)):
-                votes_per_lm.append(self.learning_modules[i].send_out_vote())
-            # Receive votes
-            for i in range(len(self.learning_modules)):
-                voting_data = [votes_per_lm[j] for j in self.lm_to_lm_vote_matrix[i]]
-                self.learning_modules[i].receive_votes(voting_data)
-
-    def _pass_goals(self) -> None:
-        """Pass goals between learning modules.
-
-        Currently we just aggregate these for later passing to the (single) motor
-        system.
-
-        TODO M implement more complex, hierarchical passing of goals.
-        """
-        self._goals = []  # NB we reset these at each step to ensure the goals
-        # do not persist unless this is expected by the GSGs. NOTE we may need
-        # to revisit this with heterarchy if we have some LMs that are being stepped
-        # at higher frequencies than others.
-        # Note: self._goals does not get reset here during motor-only steps. This
-        # means goals can get sent to the motor system that were proposed in the last
-        # non-motor-only step.
-
-        for lm in self.learning_modules:
-            goals = lm.propose_goals()
-            self._goals.extend(goals)
-        for sm in self.sensor_modules:
-            goals = sm.propose_goals()
-            self._goals.extend(goals)
-
-        regions = [sm.propose_region() for sm in self.sensor_modules]
-        regions.extend([lm.propose_region() for lm in self.learning_modules])
-
-        self._goals = self._attention_system.step(self._goals, regions)
-
-    def _step_motor_system(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> None:
-        self._actions = self.motor_system(
-            ctx,
-            observations,
-            proprioceptive_state,
-            self._ms_percept,
-            self._goals,
-        )
 
     ###
     # Methods (other than step) that interact with the experiment

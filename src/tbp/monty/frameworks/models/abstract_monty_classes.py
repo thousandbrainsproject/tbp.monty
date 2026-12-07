@@ -68,6 +68,8 @@ class RuntimeMonty(Protocol):
 
     def attention_filter_percepts(self) -> None: ...
 
+    def attention_filter_goals(self) -> None: ...
+
     def step(
         self,
         ctx: RuntimeContext,
@@ -130,9 +132,6 @@ class RuntimeMonty(Protocol):
         proprioceptive_state: ProprioceptiveState,
     ) -> None: ...
 
-    def aggregate_sensory_inputs(self) -> None:
-        ...
-
     def snapshot(self) -> Memento:
         """Return an opaque snapshot of Monty state."""
         ...
@@ -169,6 +168,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
             self.learning_modules_message(ctx)
 
+        self.attention_filter_goals()
         return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     def _exploratory_step(
@@ -197,6 +197,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
             self.learning_modules_message(ctx)
 
+        self.attention_filter_goals()
         return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     @abc.abstractmethod
@@ -215,50 +216,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
-        pass
-
-    @abc.abstractmethod
-    def aggregate_sensory_inputs(self) -> None:
-        pass
-
-    @abc.abstractmethod
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        """Pass data from SMs to LMs, and have each LM take a step.
-
-        LM step type depends on self.step_type.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _vote(self):
-        """Share information across learning modules.
-
-        Use LM.send_out_vote and LM.receive_votes.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _pass_goals(self):
-        """Pass goals in the network between learning-modules.
-
-        Aggregate any goals for sending to the motor-system.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _step_motor_system(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ):
-        """Step the motor system.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-        """
         pass
 
     ###
