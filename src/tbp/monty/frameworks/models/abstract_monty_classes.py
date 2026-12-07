@@ -142,7 +142,7 @@ class RuntimeMonty(Protocol):
 
 
 class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
-    def _matching_step(
+    def step_harder(
         self,
         ctx: RuntimeContext,
         observations: Observations,
@@ -151,35 +151,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         """Step format for matching observations to graph.
 
         Used during training or evaluation.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-
-        Returns:
-            The actions to take.
-        """
-        self.step_sensor_modules(ctx, observations, proprioceptive_state)
-        self.attention_filter_percepts()
-        self.path_integrate()
-        for step in range(self._recurrent_steps):
-            is_first_step = step == 0
-            self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
-            self.learning_modules_message(ctx)
-
-        self.attention_filter_goals()
-        return self.step_motor_system(ctx, observations, proprioceptive_state)
-
-    def _exploratory_step(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> Sequence[Action]:
-        """Step format for adding data to an existing model.
-
-        Used only during training.
 
         Args:
             ctx: The runtime context.

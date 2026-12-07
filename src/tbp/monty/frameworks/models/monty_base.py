@@ -240,10 +240,8 @@ class MontyBase(Monty):
 
         # For the base class, just use matching step. Note that matching_step and
         # exploratory_step are fully implemented by the abstract class.
-        if self.step_type == "matching_step":
-            return self._matching_step(ctx, observations, proprioceptive_state)
-        if self.step_type == "exploratory_step":
-            return self._exploratory_step(ctx, observations, proprioceptive_state)
+        if self.step_type in {"matching_step", "exploratory_step"}:
+            return self.step_harder(ctx, observations, proprioceptive_state)
 
         raise ValueError(f"step type {self.step_type} not found in base monty")
 
