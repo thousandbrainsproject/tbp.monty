@@ -14,14 +14,14 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Sequence
-from typing import Any, Collection
+from collections.abc import Collection, Sequence
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 from scipy.spatial import KDTree
 
-from tbp.monty.cmp import Location, Message, location_mean
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
@@ -364,6 +364,81 @@ class EvidenceGraphLM(GraphLM):
                 hypotheses, displacement, graph_id
             )
         self.buffer.last_location = current_location.copy()
+
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],
+    ) -> None:
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            return
+
+        first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*lm_percepts, *sm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
+        buffer_data = self._add_displacements(percepts)
+        self.buffer.append(buffer_data)
+        self.buffer.append_input_percepts(percepts)
+
+        if first_movement_detected:
+            logger.debug("performing matching step.")
+        else:
+            logger.debug("we have not moved yet.")
+
+        feature_percepts = [p for p in percepts if p.process_features_in_lm]
+
+        self._compute_possible_matches(
+            ctx, feature_percepts, first_movement_detected=first_movement_detected
+        )
+
+        if len(self.get_possible_matches()) == 0:
+            self.set_individual_ts(terminal_state="no_match")
+
+        if self.gsg is not None:
+            self.gsg.step(ctx, feature_percepts)
+
+        stats = self.collect_stats_to_save()
+        self.buffer.update_stats(stats, append=self.has_detailed_logger)
+
+        # TODO: Fix voting, currently there is no common voting message format
+        self.receive_votes(lm_votes)
+
+    def message(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        contexts: list[tuple[str, Message]] = []
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        votes = self.send_out_vote()
+
+        goals = (
+            self.gsg.output_goals()
+            if self.buffer.get_last_obs_processed() and self.gsg is not None
+            else []
+        )
+
+        region = (
+            AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+            if goals
+            else AttentionRegion.empty()
+        )
+
+        # TODO: Fix voting, currently there is no common voting message format
+        return contexts, percept, votes, goals, region
 
     def matching_step(
         self,

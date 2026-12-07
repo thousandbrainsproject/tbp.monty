@@ -473,6 +473,86 @@ class GraphLM(LearningModule):
         # No path integration is performed in this LM.
         pass
 
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],
+    ) -> None:
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            return
+
+        first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*lm_percepts, *sm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
+        buffer_data = self._add_displacements(percepts)
+        self.buffer.append(buffer_data)
+        self.buffer.append_input_percepts(percepts)
+
+        if first_movement_detected:
+            logger.debug("performing matching step.")
+        else:
+            logger.debug("we have not moved yet.")
+
+        feature_percepts = [p for p in percepts if p.process_features_in_lm]
+
+        self._compute_possible_matches(
+            ctx, feature_percepts, first_movement_detected=first_movement_detected
+        )
+
+        if len(self.get_possible_matches()) == 0:
+            self.set_individual_ts(terminal_state="no_match")
+
+        if self.gsg is not None:
+            self.gsg.step(ctx, feature_percepts)
+
+        stats = self.collect_stats_to_save()
+        self.buffer.update_stats(stats, append=self.has_detailed_logger)
+
+        # TODO: Fix voting, currently there is no common voting message format
+        self.receive_votes(lm_votes)
+
+    def message(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        contexts: list[tuple[str, Message]] = []
+        percept = self.get_output()
+
+        possible_matches = set(self.get_possible_matches())
+        all_objects = set(self.get_all_known_object_ids())
+        votes = all_objects.difference(possible_matches)
+        logger.debug(
+            f"PM: {possible_matches} out of all: {all_objects} -> vote: {votes}"
+        )
+
+        goals = (
+            self.gsg.output_goals()
+            if self.buffer.get_last_obs_processed() and self.gsg is not None
+            else []
+        )
+
+        region = (
+            AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+            if goals
+            else AttentionRegion.empty()
+        )
+
+        # TODO: Fix voting, currently there is no common voting message format
+        return contexts, percept, votes, goals, region
+
     def matching_step(
         self,
         ctx: RuntimeContext,
@@ -786,7 +866,9 @@ class GraphLM(LearningModule):
 
     # ------------------ Logging & Saving ----------------------
 
-    def set_individual_ts(self, terminal_state):
+    def set_individual_ts(
+        self, terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"]
+    ) -> None:
         logger.info(
             f"Setting terminal state of {self.learning_module_id} to {terminal_state}"
         )
@@ -919,7 +1001,7 @@ class GraphLM(LearningModule):
             else:
                 self.target_to_graph_id[target_object].add(detected_object)
 
-    def _agent_moved_since_reset(self):
+    def _agent_moved_since_reset(self) -> bool:
         return len(self.buffer) > 0
 
     # ------------------------ Helper --------------------------

@@ -81,3 +81,25 @@ class FakeLearningModule(LearningModule):
 
     def path_integrate(self, messages: Collection[Location]) -> None:
         pass
+
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],
+        lm_votes: Collection[Message],
+    ) -> None:
+        pass
+
+    def message(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        return [], None, [], [], AttentionRegion.empty()

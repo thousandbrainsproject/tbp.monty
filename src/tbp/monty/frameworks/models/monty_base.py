@@ -53,7 +53,7 @@ class MontyBase(Monty):
     The value is a collection of sender IDs that are connected to the receiving
     learning module.
     """
-    _lm_goals: dict[str, Goal]
+    _lm_goals: dict[str, Collection[Goal]]
     """Buffer for goals keyed by the sending learning module ID."""
     _lm_percepts: dict[str, Message]
     """Buffer for percept messages keyed by the sending learning module ID."""
@@ -75,6 +75,8 @@ class MontyBase(Monty):
     """
     _ms_percept: Message | None
     """Buffer for the single percept that the motor system needs to step with."""
+    _recurrent_steps: int = 1
+    """Number of learning module recurrent steps."""
     _sm_goals: dict[str, Collection[Goal]]
     """Buffer for goals keyed by the sending sensor module ID."""
     _sm_locations: dict[str, Location]
@@ -106,6 +108,7 @@ class MontyBase(Monty):
         lm_to_lm_matrix: Sequence[Sequence[int]] | None,
         lm_to_lm_vote_matrix: Sequence[Sequence[int]] | None,
         attention_system: AttentionSystem | None = None,
+        recurrent_steps: int = 1,
     ) -> None:
         """Initialize the base class.
 
@@ -212,6 +215,7 @@ class MontyBase(Monty):
                 for lm_receive_idx in lm_receive_indices
             ]
         self._ms_percept = None
+        self._recurrent_steps = recurrent_steps
         self._sm_goals = {}
         self._sm_locations = {}
         self._sm_location_inputs = {}
@@ -237,17 +241,11 @@ class MontyBase(Monty):
         # For the base class, just use matching step. Note that matching_step and
         # exploratory_step are fully implemented by the abstract class.
         if self.step_type == "matching_step":
-            self._matching_step(ctx, observations, proprioceptive_state)
-        elif self.step_type == "exploratory_step":
-            self._exploratory_step(ctx, observations, proprioceptive_state)
-        else:
-            raise ValueError(f"step type {self.step_type} not found in base monty")
+            return self._matching_step(ctx, observations, proprioceptive_state)
+        if self.step_type == "exploratory_step":
+            return self._exploratory_step(ctx, observations, proprioceptive_state)
 
-        # TODO: Once this works, refactor to be more functional and less side-effect
-        #       driven. For now, we're minimizing changes to the existing side-effect
-        #       driven pattern and return `self._actions` that got updated at some
-        #       point during the step method calls above.
-        return self._actions
+        raise ValueError(f"step type {self.step_type} not found in base monty")
 
     def step_sensor_modules(
         self,
@@ -294,7 +292,7 @@ class MontyBase(Monty):
                     # Message contains features to be processed by LM
                     self._sm_percepts[sensor_module.sensor_module_id] = sm_output
 
-    def attention_filter_sm_percepts(self) -> None:
+    def attention_filter_percepts(self) -> None:
         regions = list(self._sm_regions.values())
         self._sm_percepts = self._attention_system.filter_sm_percepts(
             self._sm_percepts, regions
@@ -310,6 +308,85 @@ class MontyBase(Monty):
                     locations.append(location)
             if locations:
                 lm.path_integrate(locations)
+
+    def learning_modules_receive(
+        self, ctx: RuntimeContext, include_sm_percepts: bool = False
+    ) -> None:
+        for lm in self.learning_modules:
+            sm_percepts: list[Message] | None = None
+            if include_sm_percepts:
+                sensor_module_ids = self._sm_percept_inputs.get(
+                    lm.learning_module_id, []
+                )
+                sm_percepts = []
+                for sensor_module_id in sensor_module_ids:
+                    percept = self._sm_percepts.get(sensor_module_id)
+                    if percept is not None:
+                        sm_percepts.append(percept)
+
+            learning_module_ids = self._lm_percept_inputs.get(lm.learning_module_id, [])
+            lm_percepts: list[Message] = []
+            for lm_id in learning_module_ids:
+                percept = self._lm_percepts.get(lm_id)
+                if percept is not None:
+                    lm_percepts.append(percept)
+
+            learning_module_ids = self._lm_context_inputs.get(lm.learning_module_id, [])
+            lm_contexts: list[Message] = []
+            for lm_id in learning_module_ids:
+                context = self._lm_contexts.get((lm_id, lm.learning_module_id))
+                if context is not None:
+                    lm_contexts.append(context)
+
+            learning_module_ids = self._lm_vote_inputs.get(lm.learning_module_id, [])
+            lm_votes: list[Message] = []
+            for lm_id in learning_module_ids:
+                votes = self._lm_votes.get(lm_id)
+                if votes is not None:
+                    lm_votes.extend(votes)
+
+            lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes)
+
+    def learning_modules_message(self, ctx: RuntimeContext) -> None:
+        self._lm_contexts.clear()
+        self._lm_percepts.clear()
+        self._lm_votes.clear()
+        self._lm_goals.clear()
+        self._lm_regions.clear()
+        for lm in self.learning_modules:
+            (contexts, percept, votes, goals, region) = lm.message(ctx)
+            for input_channel, context in contexts:
+                # point-to-point messages are keyed (sender_id, receiver_id)
+                self._lm_contexts[(lm.learning_module_id, input_channel)] = context
+            if percept is not None:
+                # single broadcast message keyed by sender_id
+                self._lm_percepts[lm.learning_module_id] = percept
+            if votes:
+                # multiple broadcast messages keyed by sender_id
+                # TODO: this should probably be point-to-point?
+                self._lm_votes[lm.learning_module_id] = votes
+            if goals:
+                # multiple broadcast messages keyed by sender_id
+                self._lm_goals[lm.learning_module_id] = goals
+            self._lm_regions[lm.learning_module_id] = region
+
+    def step_motor_system(
+        self,
+        ctx: RuntimeContext,
+        observations: Observations,
+        proprioceptive_state: ProprioceptiveState,
+    ) -> list[Action]:
+        goals: list[Goal] = []
+        for lm_goals in self._lm_goals.values():
+            if lm_goals:
+                goals.extend(lm_goals)
+        return self.motor_system(
+            ctx,
+            observations,
+            proprioceptive_state,
+            self._ms_percept,
+            goals,
+        )
 
     def aggregate_sensory_inputs(self) -> None:
         # Aggregate LM outputs here to be input to higher level LM at next step
@@ -327,7 +404,6 @@ class MontyBase(Monty):
     ) -> list[Action]:
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
 
-        self.aggregate_sensory_inputs()
         # For each of the learning modules, update the list of processed
         # steps, and the stepwise target object
         for ii in range(len(self.learning_modules)):
@@ -337,8 +413,7 @@ class MontyBase(Monty):
             self.learning_modules[ii].stepwise_targets_list.append(
                 self.learning_modules[ii].stepwise_target_object
             )
-        self._step_motor_system(ctx, observations, proprioceptive_state)
-        return self._actions
+        return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     def deal_with_time_out(self) -> None:
         """Call any functions and logging in case of a time out."""
