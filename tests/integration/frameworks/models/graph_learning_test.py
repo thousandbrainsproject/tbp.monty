@@ -150,7 +150,7 @@ class GraphLearningTest(BaseGraphTest):
             exp.experiment_mode = ExperimentMode.TRAIN
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
     def test_right_data_in_buffer(self) -> None:
         exp = instantiate_experiment(self.base_cfg.experiment)
@@ -210,7 +210,7 @@ class GraphLearningTest(BaseGraphTest):
             exp.experiment_mode = ExperimentMode.EVAL
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
     def test_can_run_eval_episode_with_surface_agent(self) -> None:
         exp = instantiate_experiment(self.surface_agent_eval_cfg.experiment)
@@ -218,7 +218,7 @@ class GraphLearningTest(BaseGraphTest):
             exp.experiment_mode = ExperimentMode.EVAL
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
     def test_can_run_ppf_experiment(self) -> None:
         exp = instantiate_experiment(self.ppf_pred_cfg.experiment)
@@ -353,7 +353,7 @@ class GraphLearningTest(BaseGraphTest):
                         exp.model.learning_modules[0].tolerances["patch"][
                             "principal_curvatures_log"
                         ] = [10, 10]
-                exp.run_episode()
+                exp.try_run_episode()
                 if e % 2 == 1:
                     exp.post_epoch()
 

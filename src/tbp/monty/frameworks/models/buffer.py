@@ -28,9 +28,9 @@ from tbp.monty.cmp import Goal, encode_goal, location_mean
 from tbp.monty.frameworks.actions.actions import Action, ActionJSONEncoder
 from tbp.monty.frameworks.utils.dataclass_utils import is_dataclass_instance
 from tbp.monty.geometry import (
-    GazeDirection,
     OrientationMatrix,
     Rotation,
+    SurfaceNormal,
     SurfacePoseVectors,
 )
 
@@ -384,13 +384,8 @@ class FeatureAtLocationBuffer:
         """
         return len(self.on_object)
 
-    def get_num_matching_steps(self):
-        """Return number of matching steps performed by this LM since episode start.
-
-        Returns:
-            The number of matching steps performed by this LM since episode start.
-        """
-        # TODO: rename, this is including exploration steps
+    def get_num_processed_steps(self):
+        """Returns the number of steps LM has processed input since episode start."""
         return np.sum(self.stats["lm_processed_steps"])
 
     def get_num_goals_generated(self):
@@ -417,10 +412,10 @@ class FeatureAtLocationBuffer:
         if self.get_num_goals_generated() == 0:
             # No previous jumps attempted, so this is just the number
             # of Monty matching steps that have taken place in the episode
-            return self.get_num_matching_steps()
+            return self.get_num_processed_steps()
 
         return (
-            self.get_num_matching_steps()
+            self.get_num_processed_steps()
             - self.get_matching_step_when_output_goal_set()
         )
 
@@ -454,7 +449,7 @@ class FeatureAtLocationBuffer:
         """Update self.stats with the individual LMs terminal state."""
         # Only log first time terminal condition is met
         if self.stats["individual_ts_reached_at_step"] is None:
-            self.stats["individual_ts_reached_at_step"] = self.get_num_matching_steps()
+            self.stats["individual_ts_reached_at_step"] = self.get_num_processed_steps()
             self.stats["individual_ts_object"] = object_id
             self.stats["individual_ts_pose"] = pose
             self.stats["individual_ts_rot"] = self.stats["detected_rotation_quat"]
@@ -480,7 +475,7 @@ class FeatureAtLocationBuffer:
             attr_value: Value of the feature.
 
         Raises:
-            TypeError: If the attribute value is GazeDirection.
+            TypeError: If the attribute value is SurfaceNormal.
         """
         match attr_value:
             case int() | float() | bool():
@@ -494,8 +489,8 @@ class FeatureAtLocationBuffer:
                 self.pose_vector_types[input_channel] = type(attr_value)
                 attr_value = attr_value.flatten()
                 attr_shape = len(attr_value)
-            case GazeDirection():
-                raise TypeError("GazeDirection is not supported as a buffer feature.")
+            case SurfaceNormal():
+                raise TypeError("SurfaceNormal is not supported as a buffer feature.")
             case _:
                 attr_shape = len(attr_value)
 

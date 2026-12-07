@@ -684,13 +684,20 @@ def run_episodes_parallel(
     log_parallel_wandb = experiments[0]["config"]["logging"]["log_parallel_wandb"]
     wandb_run = None
     if log_parallel_wandb:
+        # Hydra interprets the types of list elements, so a tag that is all
+        # digits will cause a validation error because it becomes an integer instead
+        # of a string. We want to treat tags as strings, so we're explicitly converting
+        # them to strings here.
+        wandb_tags = [
+            str(tag) for tag in experiments[0]["config"].get("wandb_tags", [])
+        ]
         wandb_run = wandb.init(
             name=experiment_name,
             group=wandb_group(experiments[0]["config"]),
             project="Monty",
             config=experiments[0],
             id=wandb.util.generate_id(),
-            tags=experiments[0]["config"].get("wandb_tags"),
+            tags=wandb_tags,
         )
         print(f"Wandb setup took {time.time() - start_time} seconds")
     start_time = time.time()

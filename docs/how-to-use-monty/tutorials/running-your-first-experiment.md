@@ -140,7 +140,7 @@ If you examine the `MontyExperiment` class, the parent class of `MontySupervised
     - `MontyExperiment.run_epoch` (loops over episodes)
       - `MontyExperiment.pre_epoch`
         - Do pre-epoch logging.
-      - `MontyExperiment.run_episode` (loops over steps)
+      - `MontyExperiment.try_run_episode` (loops over steps)
         - `MontyExperiment.pre_episode`
           - Do pre-episode logging.
         - `Monty.step`

@@ -670,17 +670,17 @@ class BurstSamplingHypothesesUpdater:
             )
             sensed_directions = features["pose_vectors"]
 
-            # TODO: Replace with match statement
-            if isinstance(sensed_directions, OrientationMatrix):
-                possible_s_d: list[npt.NDArray[np.float64]] = [sensed_directions]  # type: ignore[list-item]
-            elif isinstance(sensed_directions, SurfacePoseVectors):
-                possible_s_d = possible_sensed_directions(
-                    sensed_directions, num_hyps_per_node
-                )
-            else:
-                raise TypeError(
-                    f"Unsupported pose_vector type: {type(sensed_directions)}"
-                )
+            match sensed_directions:
+                case OrientationMatrix(value=orientation):
+                    possible_s_d: list[npt.NDArray[np.float64]] = [orientation]
+                case SurfacePoseVectors():
+                    possible_s_d = possible_sensed_directions(
+                        sensed_directions, num_hyps_per_node
+                    )
+                case _:
+                    raise TypeError(
+                        f"Unsupported pose_vector type: {type(sensed_directions)}"
+                    )
 
             selected_rotations = np.vstack(
                 [

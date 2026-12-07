@@ -14,7 +14,6 @@ import abc
 import copy
 import json
 import logging
-import os
 from collections.abc import Container
 from pathlib import Path
 from pprint import pformat
@@ -186,7 +185,7 @@ class DetailedJSONHandler(MontyHandler):
                 f,
                 cls=BufferEncoder,
             )
-            f.write(os.linesep)
+            f.write("\n")
 
         logger.debug(
             "Appended detailed stats for episode %s to %s",
