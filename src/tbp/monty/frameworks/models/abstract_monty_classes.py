@@ -309,26 +309,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
 class RuntimeLearningModule(Protocol):
     """Monty runtime interface to a Learning Module."""
 
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        """Matching / inference step called inside of monty._step_learning_modules.
-
-        Args:
-            ctx: The runtime context.
-            percepts: The percepts intended for this learning module.
-        """
-        ...
-
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
-        """Model building step called inside of monty._step_learning_modules.
-
-        Args:
-            ctx: The runtime context.
-            percepts: The percepts intended for this learning module.
-        """
-        ...
-
     def receive_votes(self, votes: Collection[Any]) -> None:
         """Process inbound voting data.
 
@@ -405,6 +385,7 @@ class RuntimeLearningModule(Protocol):
         """
         ...
 
+
 class LearningModule(
     RuntimeLearningModule, Snapshotable, ExperimentLearningModule, metaclass=abc.ABCMeta
 ):
@@ -432,19 +413,6 @@ class LearningModule(
 
     @abc.abstractmethod
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        pass
-
-    ###
-    # Methods that define the algorithm
-    ###
-    @abc.abstractmethod
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        pass
-
-    @abc.abstractmethod
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
         pass
 
     @abc.abstractmethod

@@ -440,47 +440,6 @@ class EvidenceGraphLM(GraphLM):
         # TODO: Fix voting, currently there is no common voting message format
         return contexts, percept, votes, goals, region
 
-    def matching_step(
-        self,
-        ctx: RuntimeContext,
-        percepts: Sequence[Message],
-    ) -> None:
-        """Update the possible matches given an observation."""
-        first_movement_detected = self._agent_moved_since_reset()
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
-
-        if first_movement_detected:
-            logger.debug("performing matching step.")
-        else:
-            logger.debug("we have not moved yet.")
-
-        feature_percepts = [p for p in percepts if p.process_features_in_lm]
-
-        self._compute_possible_matches(
-            ctx, feature_percepts, first_movement_detected=first_movement_detected
-        )
-
-        if len(self.get_possible_matches()) == 0:
-            self.set_individual_ts(terminal_state="no_match")
-
-        if self.gsg is not None:
-            self.gsg.step(ctx, feature_percepts)
-
-        stats = self.collect_stats_to_save()
-        self.buffer.update_stats(stats, append=self.has_detailed_logger)
-
-    def exploratory_step(
-        self,
-        ctx: RuntimeContext,  # noqa: ARG002
-        percepts: Sequence[Message],
-    ) -> None:
-        """Step without trying to recognize object (updating possible matches)."""
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
-
     def receive_votes(self, vote_data):
         """Get evidence count votes and use to update own evidence counts.
 

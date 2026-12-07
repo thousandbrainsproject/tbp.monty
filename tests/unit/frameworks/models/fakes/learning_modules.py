@@ -32,14 +32,6 @@ class FakeLearningModule(LearningModule):
     def init_from_ltm(self) -> None:
         pass
 
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        pass
-
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
-        pass
-
     def receive_votes(self, votes: Collection[Any]) -> None:
         pass
 
