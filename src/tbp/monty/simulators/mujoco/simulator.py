@@ -366,7 +366,6 @@ class MuJoCoSimulator(SimulatedObjectEnvironment):
         rotation: QuaternionWXYZ = IDENTITY_QUATERNION,
         scale: VectorXYZ = ONES_VECTOR,
         semantic_id: SemanticID | None = None,
-        primary_target_object: ObjectID | None = None,
     ) -> ObjectInfo:
         obj_name = f"{name}_{self._object_count}"
 

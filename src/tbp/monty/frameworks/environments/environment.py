@@ -89,7 +89,6 @@ class ObjectEnvironment(Protocol):
         rotation: QuaternionWXYZ = IDENTITY_QUATERNION,
         scale: VectorXYZ = ONES_VECTOR,
         semantic_id: SemanticID | None = None,
-        primary_target_object: ObjectID | None = None,
     ) -> ObjectInfo:
         """Add an object to the environment.
 
@@ -100,10 +99,6 @@ class ObjectEnvironment(Protocol):
                 (1,0,0,0).
             scale: The scale of the object to add. Defaults to (1,1,1).
             semantic_id: Optional override for the object semantic ID. Defaults to None.
-            primary_target_object: The ID of the primary target object. If not None, the
-                added object will be positioned so that it does not obscure the initial
-                view of the primary target object (which avoiding collision alone cannot
-                guarantee). Used when adding multiple objects. Defaults to None.
 
         Returns:
             ObjectInfo structure for the added object.
