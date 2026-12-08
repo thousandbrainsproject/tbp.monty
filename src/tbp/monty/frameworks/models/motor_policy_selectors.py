@@ -20,7 +20,7 @@ from tbp.monty.experiment.motor_system import (
 )
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_policies import (
-    JumpToGoal,
+    JumpToObserveGoal,
     MotorPolicy,
     MotorPolicyResult,
     PolicyStatus,
@@ -123,7 +123,7 @@ class SinglePolicySelector(MotorPolicySelector):
 class DistantPolicySelector(MotorPolicySelector):
     def __init__(
         self,
-        jump_to_goal: JumpToGoal,
+        jump_to_goal: JumpToObserveGoal,
         look_at_goal: LookAtGoal,
         default: MotorPolicy,
     ):

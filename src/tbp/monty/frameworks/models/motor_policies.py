@@ -490,7 +490,7 @@ class PredefinedPolicy(MotorPolicy):
         self.episode_step = memento["episode_step"]
 
 
-class JumpToGoal(MotorPolicy):
+class JumpToObserveGoal(MotorPolicy):
     """Policy that moves to observe a pose specified by a goal.
 
     Requires that the goal provides a surface normal and its location. The agent will
@@ -521,9 +521,9 @@ class JumpToGoal(MotorPolicy):
         self._desired_object_distance = desired_object_distance
 
         # TODO: make this part of `__init__()` after `reset()` is removed.
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
-    def _init_JumpToGoal(self) -> None:  # noqa: N802
+    def _init_JumpToObserveGoal(self) -> None:  # noqa: N802
         self._undo_action = None
         self._reset_jump_state()
 
@@ -547,7 +547,7 @@ class JumpToGoal(MotorPolicy):
         pass
 
     def reset(self) -> None:
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
     def __call__(
         self,
