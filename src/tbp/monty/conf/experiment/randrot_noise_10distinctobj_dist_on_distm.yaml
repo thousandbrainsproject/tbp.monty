@@ -3,7 +3,7 @@
 defaults:
   - /monty: evidencegraph
   - /monty/motor_system_config: distant_5
-  - /monty/learning_module: evidence_1lm_nn10_dod003
+  - /monty/learning_module: evidence_1lm_nn10
   - /monty/sensor_module: camera_dist_noise_raw1_salience
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_dist_agent
