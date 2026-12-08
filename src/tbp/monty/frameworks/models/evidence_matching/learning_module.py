@@ -374,6 +374,7 @@ class EvidenceGraphLM(GraphLM):
         lm_votes: Collection[Message],
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
+            self.add_lm_processing_to_buffer_stats(lm_processed=False)
             return
 
         first_movement_detected = self._agent_moved_since_reset()
@@ -405,6 +406,8 @@ class EvidenceGraphLM(GraphLM):
 
         # TODO: Fix voting, currently there is no common voting message format
         self.receive_votes(lm_votes)
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
     def message(
         self,
