@@ -395,8 +395,7 @@ class EvidenceGraphLM(GraphLM):
             ctx, feature_percepts, first_movement_detected=first_movement_detected
         )
 
-        if len(self.get_possible_matches()) == 0:
-            self.set_individual_ts(terminal_state="no_match")
+        self.update_terminal_condition()
 
         if self.gsg is not None:
             self.gsg.step(ctx, feature_percepts)
@@ -1159,17 +1158,13 @@ class EvidenceGraphLM(GraphLM):
         """
         return self.symmetry_evidence >= self.required_symmetry_evidence
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
-
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Update whether we have reached a terminal condition for this episode."""
         if len(self.get_possible_matches()) != 1:
             # Clears the possible hypotheses by setting all hypotheses values to False.
             for hyp in self._hypotheses.values():
                 hyp.possible[:] = False
-        return super().update_terminal_condition()
+        super().update_terminal_condition()
 
     def _object_pose_to_features(self, pose: Rotation | None) -> OrientationMatrix:
         """Turn object orientation in Rotation into an OrientationMatrix.

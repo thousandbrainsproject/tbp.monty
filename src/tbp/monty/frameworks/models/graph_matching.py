@@ -432,8 +432,7 @@ class GraphLM(LearningModule):
             ctx, feature_percepts, first_movement_detected=first_movement_detected
         )
 
-        if len(self.get_possible_matches()) == 0:
-            self.set_individual_ts(terminal_state="no_match")
+        self.update_terminal_condition()
 
         if self.gsg is not None:
             self.gsg.step(ctx, feature_percepts)
@@ -556,12 +555,8 @@ class GraphLM(LearningModule):
             )
         return AttentionRegion.empty()
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
-
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Update whether we have reached a terminal condition for this episode."""
         possible_matches = self.get_possible_matches()
         # no possible matches
         if len(possible_matches) == 0:
@@ -593,7 +588,6 @@ class GraphLM(LearningModule):
             if self.terminal_state == "match":
                 self.set_individual_ts(None)
             logger.info(f"{self.learning_module_id} did not recognize an object yet.")
-        return self.terminal_state
 
     @property
     def recognition_status(self) -> RecognitionStatus:

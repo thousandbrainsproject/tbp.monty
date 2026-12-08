@@ -154,8 +154,7 @@ class FeatureGraphLM(GraphLM):
             ctx, feature_percepts, first_movement_detected=first_movement_detected
         )
 
-        if len(self.get_possible_matches()) == 0:
-            self.set_individual_ts(terminal_state="no_match")
+        self.update_terminal_condition()
 
         if self.gsg is not None:
             self.gsg.step(ctx, feature_percepts)
