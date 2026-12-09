@@ -11,7 +11,7 @@
 import json
 import unittest
 from typing import cast
-from unittest.mock import Mock
+from unittest.mock import Mock, sentinel
 
 from numpy.random import RandomState
 
@@ -29,6 +29,7 @@ from tbp.monty.frameworks.actions.actions import (
     SetSensorPitch,
     SetSensorPose,
     SetSensorRotation,
+    SettleOnSurface,
     SetYaw,
     TurnLeft,
     TurnRight,
@@ -607,6 +608,66 @@ class SetYawTest(unittest.TestCase):
                 "rotation_degrees": 90,
             },
         )
+
+
+class SettleOnSurfaceTest(unittest.TestCase):
+    def test_delegates_to_actuate_settle_on_surface(self) -> None:
+        action = SettleOnSurface(agent_id=AGENT_ID, distance=sentinel.distance)
+        actuator_mock = Mock()
+
+        action.act(actuator_mock)
+
+        actuator_mock.actuate_settle_on_surface.assert_called_once_with(action)
+
+    def test_does_not_slide_by_default(self) -> None:
+        action = SettleOnSurface(agent_id=AGENT_ID, distance=sentinel.distance)
+
+        d = dict(action)
+
+        self.assertDictEqual(
+            d,
+            {
+                "action": "settle_on_surface",
+                "agent_id": AGENT_ID,
+                "distance": sentinel.distance,
+                "slide_distance": 0.0,
+                "slide_direction": (0.0, 0.0, 0.0),
+            },
+        )
+
+    def test_dict(self) -> None:
+        action = SettleOnSurface(
+            agent_id=AGENT_ID,
+            distance=sentinel.distance,
+            slide_distance=sentinel.slide_distance,
+            slide_direction=sentinel.slide_direction,
+        )
+
+        d = dict(action)
+
+        self.assertDictEqual(
+            d,
+            {
+                "action": "settle_on_surface",
+                "agent_id": AGENT_ID,
+                "distance": sentinel.distance,
+                "slide_distance": sentinel.slide_distance,
+                "slide_direction": sentinel.slide_direction,
+            },
+        )
+
+    def test_json_serialization(self) -> None:
+        action = SettleOnSurface(
+            agent_id=AGENT_ID,
+            distance=0.5,
+            slide_distance=2,
+            slide_direction=(1, 2, 3),
+        )
+
+        s = json.dumps(action, cls=ActionJSONEncoder)
+        decoded = cast("SettleOnSurface", json.loads(s, cls=ActionJSONDecoder))
+
+        self.assertDictEqual(dict(decoded), dict(action))
 
 
 class TurnLeftTest(unittest.TestCase):

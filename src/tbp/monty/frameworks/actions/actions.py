@@ -60,6 +60,8 @@ __all__ = [
     "SetYaw",
     "SetYawActionSampler",
     "SetYawActuator",
+    "SettleOnSurface",
+    "SettleOnSurfaceActuator",
     "TurnLeft",
     "TurnLeftActionSampler",
     "TurnLeftActuator",
@@ -509,6 +511,48 @@ class SetYaw(Action):
         actuator.actuate_set_yaw(self)
 
 
+class SettleOnSurfaceActuator(Protocol):
+    def actuate_settle_on_surface(self, action: SettleOnSurface) -> None: ...
+
+
+class SettleOnSurface(Action):
+    """Slide along a surface, then seat the sensor on it.
+
+    The agent first moves by `slide_distance` along `slide_direction`, stopping at
+    anything in the way. It then places its surface sensor `distance` away from
+    the surface it finds there, looking down the surface normal. If there is no
+    surface within reach, the agent looks for the nearest one and seats itself on
+    that instead.
+
+    How the agent senses the surface and how many internal movements it needs are
+    up to the environment. The next observation is taken once the sensor is seated.
+
+    With no slide this is "get (back) on the surface": use it at the start of an
+    episode, after losing the surface, or to re-seat after a jump.
+
+    Attributes:
+        distance: The distance to hold between the sensor and the surface.
+        slide_distance: How far to move before seating.
+        slide_direction: Unit vector, in world coordinates, to slide along. It
+            should be tangential to the surface the sensor is currently on.
+    """
+
+    def __init__(
+        self,
+        agent_id: AgentID,
+        distance: float,
+        slide_distance: float = 0.0,
+        slide_direction: VectorXYZ = (0.0, 0.0, 0.0),
+    ) -> None:
+        super().__init__(agent_id=agent_id)
+        self.distance = distance
+        self.slide_distance = slide_distance
+        self.slide_direction = slide_direction
+
+    def act(self, actuator: SettleOnSurfaceActuator) -> None:
+        actuator.actuate_settle_on_surface(self)
+
+
 class TurnLeftActionSampler(Protocol):
     def sample_turn_left(self, agent_id: AgentID, rng: RandomState) -> TurnLeft: ...
 
@@ -661,6 +705,14 @@ class ActionJSONDecoder(JSONDecoder):
             return SetSensorRotation(
                 agent_id=obj["agent_id"],
                 rotation_quat=tuple(obj["rotation_quat"]),
+            )
+
+        if action == SettleOnSurface.action_name():
+            return SettleOnSurface(
+                agent_id=obj["agent_id"],
+                distance=obj["distance"],
+                slide_distance=obj["slide_distance"],
+                slide_direction=tuple(obj["slide_direction"]),
             )
 
         if action == SetYaw.action_name():
