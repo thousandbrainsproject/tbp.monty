@@ -134,6 +134,7 @@ class FeatureGraphLM(GraphLM):
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
             self.add_lm_processing_to_buffer_stats(lm_processed=False)
+            self.stepwise_targets_list.append(self.stepwise_target_object)
             return
 
         first_movement_detected = self._agent_moved_since_reset()
