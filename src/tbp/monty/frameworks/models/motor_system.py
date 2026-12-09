@@ -83,29 +83,8 @@ class MotorSystem(RuntimeMotorSystem, ExperimentMotorSystem):
         """
         self._policy_selector = policy_selector
 
-        # TODO: When the motor system is encapsulated within Monty, then motor_only_step
-        #       attribute should be moved to Monty itself instead.
-        self._motor_only_step = False
-
-        # TODO: Passing self to policy selector is a hack. What we should be
-        # doing is using more sophisticated actions for surface agents instead.
-        # We only do this so that SurfacePolicy and its descendants can set
-        # motor_only_step to True.
-        # Undoing this hack should probably happen when motor_only_step is moved
-        # to Monty itself.
-        self._policy_selector.fixme_provide_motor_system(self)
-
         # TODO: make this part of `__init__()` after `reset()` is removed.
         self._init_MotorSystem()
-
-    @property
-    def motor_only_step(self) -> bool:
-        """When `True`, suppress Learning Module processing."""
-        return self._motor_only_step
-
-    @motor_only_step.setter
-    def motor_only_step(self, value: bool) -> None:
-        self._motor_only_step = value
 
     @property
     def action_sequence(self) -> list[tuple[list[Action], dict[AgentID, Any] | None]]:
@@ -142,8 +121,6 @@ class MotorSystem(RuntimeMotorSystem, ExperimentMotorSystem):
         policy_result = self._policy_selector(
             ctx, observations, motor_system_state, percept, goals
         )
-
-        self.motor_only_step = policy_result.motor_only_step
 
         self._action_sequence.append((policy_result.actions, motor_system_state))
 

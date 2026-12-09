@@ -138,11 +138,6 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
-        # If we're performing a "motor only" step, the normal step logic is skipped.
-        if self.is_motor_only_step:
-            logger.debug("Performing a motor-only step")
-            return self.motor_only_step(ctx, observations, proprioceptive_state)
-
         # For the base class, just use matching step. Note that matching_step and
         # exploratory_step are fully implemented by the abstract class.
         if self.step_type == "matching_step":
@@ -176,7 +171,7 @@ class MontyBase(Monty):
             agent_id = self.sm_to_agent_dict[sensor_module.sensor_module_id]
             agent_state = proprioceptive_state[agent_id]
             sensor_module.update_state(agent_state)
-            sm_output = sensor_module.step(ctx, raw_obs, self.is_motor_only_step)
+            sm_output = sensor_module.step(ctx, raw_obs)
             sensor_module_outputs.append(sm_output)
         # Aggregate LM outputs here to be input to higher level LM at next step
         learning_module_outputs = []
@@ -186,25 +181,6 @@ class MontyBase(Monty):
         self.sensor_module_outputs = sensor_module_outputs
         # TODO: Maybe combine the two?
         self.learning_module_outputs = learning_module_outputs
-
-    def motor_only_step(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
-        # For each of the learning modules, update the list of processed
-        # steps, and the stepwise target object
-        for ii in range(len(self.learning_modules)):
-            self.learning_modules[ii].add_lm_processing_to_buffer_stats(
-                lm_processed=False
-            )
-            self.learning_modules[ii].stepwise_targets_list.append(
-                self.learning_modules[ii].stepwise_target_object
-            )
-        self._step_motor_system(ctx, observations, proprioceptive_state)
-        return self._actions
 
     def deal_with_time_out(self) -> None:
         """Call any functions and logging in case of a time out."""
@@ -296,9 +272,6 @@ class MontyBase(Monty):
         # do not persist unless this is expected by the GSGs. NOTE we may need
         # to revisit this with heterarchy if we have some LMs that are being stepped
         # at higher frequencies than others.
-        # Note: self._goals does not get reset here during motor-only steps. This
-        # means goals can get sent to the motor system that were proposed in the last
-        # non-motor-only step.
 
         for lm in self.learning_modules:
             goals = lm.propose_goals()
@@ -455,10 +428,6 @@ class MontyBase(Monty):
         agent_id = self.sm_to_agent_dict[sensor_module_id]
         agent_obs = observations[agent_id]
         return agent_obs[sensor_module_id]
-
-    @property
-    def is_motor_only_step(self) -> bool:
-        return self.motor_system.motor_only_step
 
     def switch_to_matching_step(self) -> None:
         self.step_type = "matching_step"

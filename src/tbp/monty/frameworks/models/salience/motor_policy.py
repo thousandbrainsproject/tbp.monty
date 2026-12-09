@@ -15,7 +15,6 @@ import numpy as np
 
 from tbp.monty.cmp import Goal, Message
 from tbp.monty.context import RuntimeContext
-from tbp.monty.experiment.motor_system import ExperimentMotorSystem
 from tbp.monty.frameworks.actions.actions import Action, LookUp, TurnLeft
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
@@ -67,9 +66,6 @@ class LookAtGoal(MotorPolicy):
         """
         self._agent_id = agent_id
         self._sensor_id = sensor_id
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
 
     def reset(self) -> None:
         pass

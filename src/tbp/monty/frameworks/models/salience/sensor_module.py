@@ -101,23 +101,13 @@ class SalienceSM(SensorModule):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> None:
         """Generate goal for the current step.
-
-        If `motor_only_step` is True, this method will return without using the
-        salience strategy, stepping the return inhibitor, or modifying `self._goals`
-        in any way.
 
         Args:
             ctx: The runtime context.
             observation: Sensor observation.
-            motor_only_step: Whether the current step is a motor-only step.
-
         """
-        if motor_only_step:
-            return
-
         salience_map = self._salience_strategy(
             ctx=ctx, rgba=observation["rgba"], depth=observation["depth"]
         )

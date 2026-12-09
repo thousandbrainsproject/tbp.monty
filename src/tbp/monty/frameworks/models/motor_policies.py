@@ -27,7 +27,6 @@ from tbp.monty.cmp import Goal, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.motor_system import (
     ExperimentMotorPolicy,
-    ExperimentMotorSystem,
 )
 from tbp.monty.frameworks.actions.action_samplers import ActionSampler
 from tbp.monty.frameworks.actions.actions import (
@@ -103,7 +102,6 @@ class MotorPolicyResult:
     """
 
     actions: list[Action] = field(default_factory=list)
-    motor_only_step: bool = False
     telemetry: SurfacePolicyTelemetry | None = None
     status: PolicyStatus = PolicyStatus.READY
 
@@ -138,10 +136,6 @@ class RuntimeMotorPolicy(Protocol):
 
 class MotorPolicy(RuntimeMotorPolicy, ExperimentMotorPolicy, Snapshotable, abc.ABC):
     """The abstract scaffold for motor policies."""
-
-    @abc.abstractmethod
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
 
     @abc.abstractmethod
     def reset(self) -> None:
@@ -182,9 +176,6 @@ class BasePolicy(MotorPolicy):
         super().__init__()
         self.agent_id = agent_id
         self.action_sampler = action_sampler
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
 
     def reset(self) -> None:
         pass
@@ -252,9 +243,6 @@ class InformedPolicyRandomWalk(MotorPolicy):
 
     def _init_InformedPolicyRandomWalk(self) -> None:  # noqa: N802
         self._undo_action = None
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
 
     def reset(self) -> None:
         self._init_InformedPolicyRandomWalk()
@@ -476,9 +464,6 @@ class PredefinedPolicy(MotorPolicy):
         self.episode_step += 1
         return MotorPolicyResult(actions)
 
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
-
     def reset(self) -> None:
         self._init_PredefinedPolicy()
 
@@ -541,9 +526,6 @@ class JumpToGoal(MotorPolicy):
             "pre_jump_state": self._pre_jump_state,
             "undo_jump_actions": self._undo_actions,
         }
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        pass
 
     def reset(self) -> None:
         self._init_JumpToGoal()
@@ -773,9 +755,6 @@ class InformedPolicy(BasePolicy):
     def _init_InformedPolicy(self) -> None:  # noqa: N802
         self._undo_action = None
         self._reset_jump_state()
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        return super().fixme_provide_motor_system(motor_system)
 
     def reset(self) -> None:
         super().reset()
@@ -1059,9 +1038,6 @@ class NaiveScanPolicy(InformedPolicy):
         self.check_cycle_action()
         self.step_on_action += 1
         return MotorPolicyResult([self._naive_scan_actions[self.current_action_id]])
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        return super().fixme_provide_motor_system(motor_system)
 
     def reset(self) -> None:
         super().reset()
@@ -1445,9 +1421,6 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         # the surface-agent-policy's re-orientation movements
         self.tangent_norms = []  # As for tangent_locs; helpful for distinguishing
         # locations as being on different surfaces
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        return super().fixme_provide_motor_system(motor_system)
 
     def reset(self) -> None:
         super().reset()

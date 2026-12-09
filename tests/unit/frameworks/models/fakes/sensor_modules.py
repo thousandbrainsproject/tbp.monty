@@ -44,7 +44,6 @@ class FakeSensorModule(SensorModule):
         self,
         ctx: RuntimeContext,  # noqa: ARG002
         observation: SensorObservation,
-        motor_only_step: bool = False,  # noqa: ARG002
     ) -> Message:
         """Returns a dummy/placeholder message."""
         return Message(

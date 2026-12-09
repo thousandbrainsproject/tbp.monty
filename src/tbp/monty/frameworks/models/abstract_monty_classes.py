@@ -84,26 +84,6 @@ class RuntimeMonty(Protocol):
         """
         ...
 
-    def motor_only_step(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
-        """Take a step of the sensors and motor system only.
-
-        This skips stepping the learning modules.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-
-        Returns:
-            The actions to take.
-        """
-        ...
-
     def aggregate_sensory_inputs(
         self,
         ctx: RuntimeContext,
@@ -172,15 +152,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
 
     @abc.abstractmethod
     def step(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
-        pass
-
-    @abc.abstractmethod
-    def motor_only_step(
         self,
         ctx: RuntimeContext,
         observations: Observations,
@@ -526,7 +497,6 @@ class SensorModule(ResettableSensorModule, metaclass=abc.ABCMeta):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> Message | None:
         pass
 
