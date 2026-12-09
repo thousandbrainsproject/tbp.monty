@@ -116,6 +116,10 @@ class RuntimeMonty(Protocol):
         self, ctx: RuntimeContext, include_sm_percepts: bool = False
     ) -> None: ...
 
+    def learning_modules_vote(self) -> None:
+        """A crutch for handling non-CMP votes."""
+        ...
+
     def learning_modules_message(self, ctx: RuntimeContext) -> None: ...
 
     def step_motor_system(
@@ -167,6 +171,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
             is_first_step = step == 0
             self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
             self.learning_modules_message(ctx)
+            self.learning_modules_vote()
 
         self.attention_filter_goals()
         return self.step_motor_system(ctx, observations, proprioceptive_state)

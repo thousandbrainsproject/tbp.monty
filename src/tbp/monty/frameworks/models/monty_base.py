@@ -348,16 +348,31 @@ class MontyBase(Monty):
                 if context is not None:
                     lm_contexts.append(context)
 
-            learning_module_ids = self._lm_vote_inputs.get(lm.learning_module_id, [])
             # TODO: Fix voting, currently there is no common voting message format
-            lm_votes = []
-            for lm_id in learning_module_ids:
-                votes = self._lm_votes.get(lm_id)
-                if votes is not None:
-                    lm_votes.append(votes)
-            lm_votes = self._combine_votes(lm_votes)
+            # learning_module_ids = self._lm_vote_inputs.get(lm.learning_module_id, [])
+            # lm_votes: list[Message] = []
+            # for lm_id in learning_module_ids:
+            #     votes = self._lm_votes.get(lm_id)
+            #     if votes is not None:
+            #         lm_votes.extend(votes)
 
-            lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes)
+            # TODO: For now, votes are delivered in learning_modules_vote() because
+            #       _combine_votes is... a lot
+            lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes=[])
+
+    def learning_modules_vote(self) -> None:
+        """A crutch for handling non-CMP votes."""
+        if self.lm_to_lm_vote_matrix is None or self.step_type != "matching_step":
+            return
+        self._deliver_votes(
+            [self._lm_votes.get(lm.learning_module_id) for lm in self.learning_modules]
+        )
+
+    def _deliver_votes(self, votes_per_lm: Sequence[Any]) -> None:
+        for lm, sender_idxs in zip(
+            self.learning_modules, self.lm_to_lm_vote_matrix, strict=True
+        ):
+            lm.receive_votes([votes_per_lm[j] for j in sender_idxs])
 
     def learning_modules_message(self, ctx: RuntimeContext) -> None:
         self._lm_contexts.clear()
@@ -373,7 +388,10 @@ class MontyBase(Monty):
             if percept is not None and percept.pass_message:
                 # single broadcast message keyed by sender_id
                 self._lm_percepts[lm.learning_module_id] = percept
-            if votes:
+            # TODO: Fix voting, currently there is no common voting message format
+            #       Since a vote can be an empty set, need is not None check here
+            #       instead of `if votes:`.
+            if votes is not None:
                 # multiple broadcast messages keyed by sender_id
                 # TODO: this should probably be point-to-point?
                 self._lm_votes[lm.learning_module_id] = votes

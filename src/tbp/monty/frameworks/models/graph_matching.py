@@ -152,6 +152,12 @@ class MontyForGraphMatching(MontyBase):
 
         self.load_state_dict(new_state_dict)
 
+    def _deliver_votes(self, votes_per_lm: Sequence[Any]) -> None:
+        combined_votes = self._combine_votes(votes_per_lm)
+        for i, lm in enumerate(self.learning_modules):
+            self.send_vote_to_lm(lm, i, combined_votes)
+            self.update_stats_after_vote(lm)
+
     def _combine_votes(self, votes_per_lm):
         """Combine outgoing votes using lm_to_lm_vote_matrix matrix.
 
@@ -408,7 +414,7 @@ class GraphLM(LearningModule):
         sm_percepts: Collection[Message] | None,
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
-        lm_votes: Collection[Message],
+        lm_votes: Collection[Message],  # noqa: ARG002
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
             self.add_lm_processing_to_buffer_stats(lm_processed=False)
@@ -444,7 +450,7 @@ class GraphLM(LearningModule):
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
 
         # TODO: Fix voting, currently there is no common voting message format
-        self.receive_votes(lm_votes)
+        # self.receive_votes(lm_votes)
 
         self.add_lm_processing_to_buffer_stats(lm_processed=True)
 

@@ -130,7 +130,7 @@ class FeatureGraphLM(GraphLM):
         sm_percepts: Collection[Message] | None,
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
-        lm_votes: Collection[Message],
+        lm_votes: Collection[Message],  # noqa: ARG002
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
             self.add_lm_processing_to_buffer_stats(lm_processed=False)
@@ -166,7 +166,7 @@ class FeatureGraphLM(GraphLM):
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
 
         # TODO: Fix voting, currently there is no common voting message format
-        self.receive_votes(lm_votes)
+        # self.receive_votes(lm_votes)
 
         self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
