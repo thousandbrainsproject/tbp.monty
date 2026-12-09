@@ -3,7 +3,7 @@
 defaults:
   - /monty: evidencegraph
   - /monty/motor_system_config: surface_curvature_informed_goal1
-  - /monty/learning_module: evidence_1lm_nn10_dod0025
+  - /monty/learning_module: evidence_1lm_nn10
   - /monty/sensor_module: camera_surf_noise_raw1
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_surf_rawnoise_agent
