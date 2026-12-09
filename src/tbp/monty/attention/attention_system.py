@@ -133,18 +133,24 @@ class DefaultAttentionSystem(AttentionSystem):
         self._grid = DefaultAttentionSystem.expire(self._grid)
         self._grid = self._merge(self._grid, proposed_grid)
         self._telemetry.grid(self._grid)
+        sm_ids_to_delete = []
         for sm_id, sm_goals_list in sm_goals.items():
             filtered_goals = self._goal_filter(self._grid, list(sm_goals_list))
             if filtered_goals:
                 sm_goals[sm_id] = filtered_goals
             else:
-                sm_goals.pop(sm_id, None)
+                sm_ids_to_delete.append(sm_id)
+        for sm_id in sm_ids_to_delete:
+            sm_goals.pop(sm_id, None)
+        lm_ids_to_delete = []
         for lm_id, lm_goals_list in lm_goals.items():
             filtered_goals = self._goal_filter(self._grid, list(lm_goals_list))
             if filtered_goals:
                 lm_goals[lm_id] = filtered_goals
             else:
-                lm_goals.pop(lm_id, None)
+                lm_ids_to_delete.append(lm_id)
+        for lm_id in lm_ids_to_delete:
+            lm_goals.pop(lm_id, None)
         return sm_goals, lm_goals
 
     def reset(self) -> None:
