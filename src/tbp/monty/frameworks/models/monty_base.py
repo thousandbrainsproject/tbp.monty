@@ -298,7 +298,9 @@ class MontyBase(Monty):
 
     def attention_filter_goals(self) -> None:
         regions = list(self._lm_regions.values())
-        self._lm_goals = self._attention_system.filter_goals(self._lm_goals, regions)
+        self._sm_goals, self._lm_goals = self._attention_system.filter_goals(
+            self._sm_goals, self._lm_goals, regions
+        )
 
     def path_integrate(self) -> None:
         for lm in self.learning_modules:
