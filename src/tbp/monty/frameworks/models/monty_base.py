@@ -379,6 +379,9 @@ class MontyBase(Monty):
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
         goals: list[Goal] = []
+        for sm_goals in self._sm_goals.values():
+            if sm_goals:
+                goals.extend(sm_goals)
         for lm_goals in self._lm_goals.values():
             if lm_goals:
                 goals.extend(lm_goals)
