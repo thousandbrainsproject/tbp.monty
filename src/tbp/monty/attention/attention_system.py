@@ -119,6 +119,7 @@ class DefaultAttentionSystem(AttentionSystem):
         regions: Sequence[AttentionRegion],  # noqa: ARG002
     ) -> dict[str, Message]:
         # TODO: Implement filtering logic based on attention regions.
+        #       Once sm_regions are processed here, they should not be in filter_goals
         return sm_percepts
 
     def filter_goals(

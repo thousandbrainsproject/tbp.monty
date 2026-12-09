@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Collection, Sequence
+from typing import Any
 
 from tbp.monty import telemetry
 from tbp.monty.attention.attention_system import (
@@ -278,8 +279,7 @@ class MontyBase(Monty):
             if first_sensor_module:
                 self._ms_percept = sm_output
             if sm_output is not None and sm_output.pass_message:
-                # We have a message and it should be processed by an LM
-                if sm_output.location is not None and sm_output.process_features_in_lm:
+                if sm_output.location is not None:
                     # Message contains location, split into new Location message
                     self._sm_locations[sensor_module.sensor_module_id] = Location(
                         location=sm_output.location,
@@ -297,7 +297,9 @@ class MontyBase(Monty):
         )
 
     def attention_filter_goals(self) -> None:
-        regions = list(self._lm_regions.values())
+        # TODO: Once attention_filter_percepts incorporates sm_regions, we probably
+        # should not include them again here.
+        regions = [*self._sm_regions.values(), *self._lm_regions.values()]
         self._sm_goals, self._lm_goals = self._attention_system.filter_goals(
             self._sm_goals, self._lm_goals, regions
         )
@@ -312,6 +314,10 @@ class MontyBase(Monty):
                     locations.append(location)
             if locations:
                 lm.path_integrate(locations)
+
+    def _combine_votes(self, votes: list[Any]) -> Any:
+        # TODO: Fix voting, currently there is no common voting message format
+        return votes
 
     def learning_modules_receive(
         self, ctx: RuntimeContext, include_sm_percepts: bool = False
@@ -343,11 +349,13 @@ class MontyBase(Monty):
                     lm_contexts.append(context)
 
             learning_module_ids = self._lm_vote_inputs.get(lm.learning_module_id, [])
-            lm_votes: list[Message] = []
+            # TODO: Fix voting, currently there is no common voting message format
+            lm_votes = []
             for lm_id in learning_module_ids:
                 votes = self._lm_votes.get(lm_id)
                 if votes is not None:
-                    lm_votes.extend(votes)
+                    lm_votes.append(votes)
+            lm_votes = self._combine_votes(lm_votes)
 
             lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes)
 
@@ -362,7 +370,7 @@ class MontyBase(Monty):
             for input_channel, context in contexts:
                 # point-to-point messages are keyed (sender_id, receiver_id)
                 self._lm_contexts[(lm.learning_module_id, input_channel)] = context
-            if percept is not None:
+            if percept is not None and percept.pass_message:
                 # single broadcast message keyed by sender_id
                 self._lm_percepts[lm.learning_module_id] = percept
             if votes:
