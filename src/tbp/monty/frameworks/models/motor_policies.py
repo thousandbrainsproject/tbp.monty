@@ -37,10 +37,9 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SettleOnSurface,
     TurnLeft,
     TurnRight,
 )
@@ -1124,7 +1123,6 @@ class SurfacePolicy(InformedPolicy):
         self.alpha = alpha
         self.desired_object_distance = desired_object_distance
 
-        self.attempting_to_find_object: bool = False
         self._telemetry = SurfacePolicyTelemetry()
 
         # TODO: make this part of `__init__()` after `reset()` is removed.
@@ -1132,151 +1130,15 @@ class SurfacePolicy(InformedPolicy):
 
     def _init_SurfacePolicy(self) -> None:  # noqa: N802
         self.tangential_angle = 0
-        self.touch_search_amount = 0  # Track how many rotations the agent has made
-        # along the horizontal plane searching for an object; when this reaches 360,
-        # try searching along the vertical plane, or for 720, performing a random
-        # search
 
+        # The last surface-following action we asked the environment for.
         self.last_surface_policy_action = None
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        super().fixme_provide_motor_system(motor_system)
-
-        # TODO: This is a hack. What we should be doing is
-        #       using more sophisticated actions for surface agents instead.
-        motor_system.motor_only_step = True
+        # Whether to re-seat the sensor where it is before moving on.
+        self._settle_in_place = False
 
     def reset(self) -> None:
         super().reset()
         self._init_SurfacePolicy()
-
-    def _touch_object(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        view_sensor_id: SensorID,
-        state: MotorSystemState,
-    ) -> MoveForward | OrientHorizontal | OrientVertical:
-        """The surface agent's policy for moving onto an object for sensing it.
-
-        Like the distant agent's get_good_view, this is called at the beginning
-        of every episode, and after a "jump" has been initialized by a
-        model-based policy. In addition, it can be called when the surface agent
-        cannot sense the object, e.g. because it has fallen off its surface.
-
-        Currently uses the observations returned from the viewfinder via the
-        environment interface, and not the extracted features from the sensor module.
-        TODO M refactor this so that all sensory processing is done in the sensor
-        module.
-
-        If we aren't on the object, try first systematically orienting left around
-        a point, then orienting down, and finally random orientations along the surface
-        of a fixed sphere.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            view_sensor_id: The ID of the viewfinder sensor.
-            state: The current state of the motor system.
-
-        Returns:
-            Action to take.
-        """
-        # If the viewfinder sees the object within range, then move to it
-        depth_at_center = PositioningProcedure.depth_at_center(
-            agent_id=self.agent_id,
-            observations=observations,
-            sensor_id=view_sensor_id,
-        )
-        if depth_at_center < 1.0:
-            distance = (
-                depth_at_center
-                - self.desired_object_distance
-                - state[self.agent_id].sensors[view_sensor_id].position[2]
-            )
-            logger.debug(f"Move to touch visible object, forward by {distance}")
-
-            self.attempting_to_find_object = False
-
-            return MoveForward(agent_id=self.agent_id, distance=distance)
-
-        logger.debug("Surface policy searching for object...")
-
-        self.attempting_to_find_object = True
-
-        # Helpful to conceptualize these movements by considering a unit circle,
-        # scaled by the radius distance_from_center
-        # This image may be useful for intuition:
-        # https://en.wikipedia.org/wiki/Exsecant#/media/File:Circle-trig6.svg
-
-        # Rotate about a circle centered in fron of the agent's current
-        # position; TODO decide how to deal with "coliding with"/entering an
-        # object; ?could just rotate about a point on which the sensor is present
-        # Currently as a heuristic we rotate about a point 4x the desired distance;
-        # as this is typically 2.5cm, this would mean a circle with radius 10cm
-        distance_from_center = self.desired_object_distance * 4
-
-        rotation_degrees = 30  # 30 degrees at a time; note this amount is also used
-        # to eventually re-orient ourselves back to the original central point;
-        # TODO may want to consider trying smaller step-sizes; will
-        # be less efficient, but may be important for smaller/distant objects that
-        # otherwise get missed
-
-        if self.touch_search_amount >= 720:
-            # Perform a random upward or downward movement along the surface of a
-            # sphere, with its centre fixed 10 cm in front of the agent
-            logger.debug("Trying random search for object")
-            if ctx.rng.uniform() < 0.5:
-                orientation = "vertical"
-                logger.debug("Orienting vertically")
-            else:
-                orientation = "horizontal"
-                logger.debug("Orienting horizontally")
-
-            rotation_degrees = ctx.rng.uniform(-180, 180)
-            logger.debug(f"Random orientation amount is : {rotation_degrees}")
-
-        elif self.touch_search_amount >= 360 and self.touch_search_amount < 720:
-            logger.debug("Trying vertical search for object")
-            orientation = "vertical"
-
-        else:
-            logger.debug("Trying horizontal search for object")
-            orientation = "horizontal"
-
-        # Move tangentally to the point we're facing, resulting in the agent's
-        # orienation about the central point changing as specified by rotation_deg,
-        # but now where the agent is no longer on the edge of the circle
-        move_lat_amount = np.tan(np.radians(rotation_degrees)) * distance_from_center
-        # The lateral movement will be down relative to the agent's facing position
-        # in the case of orient vertical, and left in the case of orient horizontal
-
-        # The below calculates the exsecant, which provides the necessary
-        # movement to bring the agent back to the same radius around the central
-        # point
-        move_forward_amount = distance_from_center * (
-            (1 - np.cos(np.radians(rotation_degrees)))
-            / np.cos(np.radians(rotation_degrees))
-        )
-
-        self.touch_search_amount += rotation_degrees  # Accumulate total rotations
-        # for touch-search
-
-        return (
-            OrientVertical(
-                agent_id=self.agent_id,
-                rotation_degrees=rotation_degrees,
-                down_distance=move_lat_amount,
-                forward_distance=move_forward_amount,
-            )
-            if orientation == "vertical"
-            else OrientHorizontal(
-                agent_id=self.agent_id,
-                rotation_degrees=rotation_degrees,
-                left_distance=move_lat_amount,
-                forward_distance=move_forward_amount,
-            )
-        )
 
     def __call__(
         self,
@@ -1287,6 +1149,12 @@ class SurfacePolicy(InformedPolicy):
         goal: Goal | None,
     ) -> MotorPolicyResult:
         """Return a motor policy result containing the next actions to take.
+
+        Unless a goal-driven jump is in progress, the result is a single
+        `SettleOnSurface` action. We choose where to move along the surface; how
+        the sensor is kept on the surface, and how the surface is found when the
+        sensor is not on it, is left to the environment. The next observation is
+        taken once the sensor is seated again.
 
         Args:
             ctx: The runtime context.
@@ -1307,120 +1175,31 @@ class SurfacePolicy(InformedPolicy):
             if result is not None:
                 return result
 
-        # Check if we have poor visualization of the object
         if (
-            percept.get_feature_by_name("object_coverage") < 0.1
-            or self.attempting_to_find_object
+            self._settle_in_place
+            or percept.get_feature_by_name("object_coverage") < 0.1
         ):
+            # Either we have just jumped somewhere, or we cannot see the object
+            # (as at the start of an episode): get (back) on the surface first.
             logger.debug(
-                "Object coverage of only "
+                "Settling on the surface; object coverage is "
                 + str(percept.get_feature_by_name("object_coverage"))
             )
-            logger.debug(f"Attempting to find object: {self.attempting_to_find_object}")
-            logger.debug("Initiating attempts to touch object")
-
-            assert state is not None
-            action = self._touch_object(
-                ctx,
-                observations,
-                # TODO: Eliminate this hardcoded sensor ID
-                view_sensor_id=SensorID("view_finder"),
-                state=state,
+            self._settle_in_place = False
+            action = SettleOnSurface(
+                agent_id=self.agent_id, distance=self.desired_object_distance
             )
-            return MotorPolicyResult(
-                actions=[action], motor_only_step=True, telemetry=self._telemetry
+        else:
+            move = self._move_tangentially(ctx, state, percept)
+            action = SettleOnSurface(
+                agent_id=self.agent_id,
+                distance=self.desired_object_distance,
+                slide_distance=move.distance,
+                slide_direction=move.direction,
             )
 
-        # Reset touch_object search state so that the next time we fall off the object,
-        # we will try to find the object using its full repertoire of actions.
-        self.touch_search_amount = 0
-
-        if self.last_surface_policy_action is None:
-            logger.debug(
-                "Object coverage good at initialization: "
-                + str(percept.get_feature_by_name("object_coverage"))
-            )
-
-            # In this case, we are on the first action, but the object view is already
-            # good; therefore initialize the cycle of actions as if we had just
-            # moved forward (e.g. to get a good view)
-            self.last_surface_policy_action = self.action_sampler.sample_move_forward(
-                self.agent_id, ctx.rng
-            )
-
-        next_action = self.get_next_action(ctx, state, percept)
-
-        # Out of the four actions in the
-        # MoveForward->OrientHorizontal->OrientVertical->MoveTangentially "subroutine"
-        # of self.get_next_action(...), we only want to send data to the learning module
-        # after taking the OrientVertical action. The other three actions in the cycle
-        # are motor-only to keep the surface agent on the object.
-        motor_only_step = (
-            next_action is not None and next_action.name != OrientVertical.action_name()
-        )
-        self.last_surface_policy_action = next_action
-        actions: list[Action] = [] if next_action is None else [next_action]
-        return MotorPolicyResult(
-            actions=actions,
-            motor_only_step=motor_only_step,
-            telemetry=self._telemetry,
-        )
-
-    def _orient_horizontal(
-        self, state: MotorSystemState, percept: Message
-    ) -> OrientHorizontal:
-        """Orient the agent horizontally.
-
-        Args:
-            state: The current state of the motor system.
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            OrientHorizontal action.
-        """
-        rotation_degrees = self.orienting_angle_from_normal(
-            orienting="horizontal",
-            state=state,
-            percept=percept,
-        )
-        left_distance, forward_distance = self.horizontal_distances(
-            rotation_degrees, percept
-        )
-        return OrientHorizontal(
-            agent_id=self.agent_id,
-            rotation_degrees=rotation_degrees,
-            left_distance=left_distance,
-            forward_distance=forward_distance,
-        )
-
-    def _orient_vertical(
-        self, state: MotorSystemState, percept: Message
-    ) -> OrientVertical:
-        """Orient the agent vertically.
-
-        Args:
-            state: The current state of the motor system.
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            OrientVertical action.
-        """
-        rotation_degrees = self.orienting_angle_from_normal(
-            orienting="vertical",
-            state=state,
-            percept=percept,
-        )
-        down_distance, forward_distance = self.vertical_distances(
-            rotation_degrees, percept
-        )
-        return OrientVertical(
-            agent_id=self.agent_id,
-            rotation_degrees=rotation_degrees,
-            down_distance=down_distance,
-            forward_distance=forward_distance,
-        )
+        self.last_surface_policy_action = action
+        return MotorPolicyResult(actions=[action], telemetry=self._telemetry)
 
     def _move_tangentially(
         self, ctx: RuntimeContext, state: MotorSystemState, percept: Message
@@ -1455,64 +1234,6 @@ class SurfacePolicy(InformedPolicy):
         action.direction = self.tangential_direction(ctx, state, percept)
 
         return action
-
-    def _move_forward(self, percept: Message) -> MoveForward:
-        """Move forward to touch the object at the right distance.
-
-        Args:
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            MoveForward action.
-        """
-        return MoveForward(
-            agent_id=self.agent_id,
-            distance=(
-                percept.get_feature_by_name("min_depth") - self.desired_object_distance
-            ),
-        )
-
-    def get_next_action(
-        self, ctx: RuntimeContext, state: MotorSystemState, percept: Message
-    ) -> OrientHorizontal | OrientVertical | MoveTangentially | MoveForward | None:
-        """Retrieve next action from a cycle of four actions.
-
-        First move forward to touch the object at the right distance
-        Then orient toward the normal along direction 1
-        Then orient toward the normal along direction 2
-        Then move tangentially along the object surface
-        Then start over
-
-        Args:
-            ctx: The runtime context.
-            state: The current state of the motor system.
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            Next action in the cycle.
-        """
-        last_action = self.last_surface_policy_action
-
-        if isinstance(last_action, MoveForward):
-            return self._orient_horizontal(state, percept)
-
-        if isinstance(last_action, OrientHorizontal):
-            return self._orient_vertical(state, percept)
-
-        if isinstance(last_action, OrientVertical):
-            return self._move_tangentially(ctx, state, percept)
-
-        if isinstance(last_action, MoveTangentially):
-            # orient around object if it's not centered in view
-            if not percept.get_on_object():
-                return self._orient_horizontal(state, percept)
-
-            # move to the desired_object_distance if it is in view
-            return self._move_forward(percept)
-
-        return None
 
     def tangential_direction(
         self,
@@ -1559,58 +1280,6 @@ class SurfacePolicy(InformedPolicy):
 
         return tuple(direction)
 
-    def horizontal_distances(
-        self, rotation_degrees: float, percept: Message
-    ) -> tuple[float, float]:
-        """Compute the horizontal and forward distances to move to.
-
-        Compensate for a given rotation of a certain angle.
-
-        Args:
-            rotation_degrees: The angle to rotate by
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            move_left_distance: The left distance to move
-            move_forward_distance: The forward distance to move
-        """
-        rotation_radians = np.radians(rotation_degrees)
-        depth = percept.get_feature_by_name("mean_depth")
-
-        move_left_distance = np.tan(rotation_radians) * depth
-        move_forward_distance = (
-            depth * (1 - np.cos(rotation_radians)) / np.cos(rotation_radians)
-        )
-
-        return move_left_distance, move_forward_distance
-
-    def vertical_distances(
-        self, rotation_degrees: float, percept: Message
-    ) -> tuple[float, float]:
-        """Compute the down and forward distances to move to.
-
-        Compensate for a given rotation of a certain angle.
-
-        Args:
-            rotation_degrees: The angle to rotate by
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            move_down_distance: The down distance to move
-            move_forward_distance: The forward distance to move
-        """
-        rotation_radians = np.radians(rotation_degrees)
-        depth = percept.get_feature_by_name("mean_depth")
-
-        move_down_distance = np.tan(rotation_radians) * depth
-        move_forward_distance = (
-            depth * (1 - np.cos(rotation_radians)) / np.cos(rotation_radians)
-        )
-
-        return move_down_distance, move_forward_distance
-
     def get_inverse_agent_rot(self, state: MotorSystemState):
         """Get the inverse rotation of the agent's current orientation.
 
@@ -1632,49 +1301,13 @@ class SurfacePolicy(InformedPolicy):
         [w, x, y, z] = Rotation.from_quat(wxyz).inv().as_quat()
         return qt.quaternion(w, x, y, z)
 
-    def orienting_angle_from_normal(
-        self, orienting: str, state: MotorSystemState, percept: Message
-    ) -> float:
-        """Compute turn angle to face the object.
-
-        Based on the surface normal, compute the angle that the agent needs
-        to turn in order to be oriented directly toward the object
-
-        Args:
-            orienting: `"horizontal" or "vertical"`
-            state: The current state of the motor system.
-            percept: The percept from (as of this writing) the first sensor
-                module.
-
-        Returns:
-            degrees that the agent needs to turn
-        """
-        original_surface_normal = percept.surface_normal()
-
-        inverse_quaternion_rotation = self.get_inverse_agent_rot(state)
-
-        rotated_surface_normal = qt.rotate_vectors(
-            inverse_quaternion_rotation, original_surface_normal
-        )
-        x, y, z = rotated_surface_normal
-
-        if orienting == "horizontal":
-            return -np.degrees(np.arctan(x / z)) if z != 0 else -np.sign(x) * 90.0
-        if orienting == "vertical":
-            return -np.degrees(np.arctan(y / z)) if z != 0 else -np.sign(y) * 90.0
-
     def _handle_successful_jump(self) -> None:
-        """Resets the get_next_action state of the surface policy.
+        """Have the sensor seated where the jump landed before moving on.
 
-        For the surface-agent policy, update last action as if we have just moved
-        tangentially. This results in a seamless transition into the typical
-        corrective movements (forward or orientation) of the surface-agent policy.
+        A jump only places the sensor roughly on the surface, so the next thing we
+        ask of the environment is to seat it properly, without sliding anywhere.
         """
-        self.last_surface_policy_action = MoveTangentially(
-            agent_id=self.agent_id,
-            distance=0.0,
-            direction=(0, 0, 0),
-        )
+        self._settle_in_place = True
 
         # TODO clean up where this is performed, and make variable names more
         #   general
@@ -1841,13 +1474,9 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         Returns:
             A MotorPolicyResult that contains the actions to take.
         """
-        if (
-            self.last_surface_policy_action is not None
-            and self.last_surface_policy_action.name == "orient_vertical"
-        ):
-            # Only append locations associated with performing a tangential
-            # action, rather than some form of corrective movement; these
-            # movements are performed immediately after "orient_vertical"
+        if isinstance(self.last_surface_policy_action, SettleOnSurface):
+            # The sensor has been seated on the surface since we last chose where
+            # to go, so this is a location we visited by moving along the surface.
             self.tangent_locs.append(
                 percept.location,
             )
