@@ -518,11 +518,11 @@ class SettleOnSurfaceActuator(Protocol):
 class SettleOnSurface(Action):
     """Slide along a surface, then seat the sensor on it.
 
-    The agent first moves by `slide_distance` along `slide_direction`, stopping at
-    anything in the way. It then places its surface sensor `distance` away from
-    the surface it finds there, looking down the surface normal. If there is no
-    surface within reach, the agent looks for the nearest one and seats itself on
-    that instead.
+    The agent first moves by `slide_distance` along `slide_direction`. It then
+    places its surface sensor `distance` away from the surface it finds there,
+    looking down the surface normal. If the sensor is not on a surface at that
+    point, the agent seats it on the surface straight ahead, or failing that on
+    the nearest one.
 
     How the agent senses the surface and how many internal movements it needs are
     up to the environment. The next observation is taken once the sensor is seated.

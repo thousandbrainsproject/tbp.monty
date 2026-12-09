@@ -26,26 +26,27 @@ from tbp.monty.geometry import Rotation
 from tbp.monty.math import ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
 from tbp.monty.simulators.mujoco.agents import Embodiment, SurfaceAgent
-from tbp.monty.simulators.mujoco.surface_reflex import (
-    RayCastSurfaceReflex,
+from tbp.monty.simulators.mujoco.surface_finder import (
+    RayCastSurfaceFinder,
     fibonacci_sphere,
 )
 from tests.unit.simulators.mujoco.strategies import unit_quaternion
 
 AGENT_ID = AgentID("agent_id_0")
 
-HALF_FOV_TAN = (0.1, 0.1)
-"""Half fields of view of the reflex under test: those of a patch at zoom 10."""
+HALF_FOV_TAN = (0.1, 0.06)
+"""Half fields of view of the finder under test: horizontally that of a patch at
+zoom 10, and narrower vertically so that the two cannot be swapped unnoticed."""
 
-CONTACT_RANGE = 0.05
-"""The reflex's `contact_range` in the tests that pin how far it reaches."""
+RAYS_PER_SIDE = 5
+"""The finder samples its view at -1, -1/2, 0, 1/2 and 1 times `HALF_FOV_TAN`."""
 
 SEARCH_RANGE = 0.5
-"""The reflex's `search_range` in the tests that pin how far it searches."""
+"""The finder's `search_range` in the tests that pin how far it searches."""
 
 MIN_DISTANCE = 0.01
 MAX_DISTANCE = 0.05
-"""Bounds on the distance the reflex is asked to hold from the surface."""
+"""Bounds on the distance the finder is asked to hold from the surface."""
 
 MIN_SPHERE_RADIUS = 0.025
 """Keeps a sphere `SEARCH_RANGE` away wider than the gaps between search rays."""
@@ -57,6 +58,9 @@ MAX_SENSOR_OFFSET = 0.03
 CUBE_HALF_SIZE = 0.5
 """Half the side of the cubes that the flat surfaces in these tests are faces of."""
 
+MAX_VIEW_TILT = np.deg2rad(60)
+"""How far from head-on the sensor looks at a surface that is in its view."""
+
 POSITION_TOLERANCE = 1e-6
 DIRECTION_TOLERANCE = 1e-3
 """Allowed error in each coordinate of a unit vector, about 0.06 degrees."""
@@ -64,11 +68,15 @@ DIRECTION_TOLERANCE = 1e-3
 distances = st.floats(min_value=MIN_DISTANCE, max_value=MAX_DISTANCE)
 sphere_radii = st.floats(min_value=MIN_SPHERE_RADIUS, max_value=MAX_SPHERE_RADIUS)
 angles = st.floats(min_value=0.0, max_value=2 * np.pi)
+view_tilts = st.floats(min_value=0.0, max_value=MAX_VIEW_TILT)
 sensor_offsets = st.tuples(
     st.floats(min_value=-MAX_SENSOR_OFFSET, max_value=MAX_SENSOR_OFFSET),
     st.floats(min_value=-MAX_SENSOR_OFFSET, max_value=MAX_SENSOR_OFFSET),
     st.floats(min_value=-MAX_SENSOR_OFFSET, max_value=MAX_SENSOR_OFFSET),
 )
+reach_fractions = st.floats(min_value=0.05, max_value=0.95)
+"""How far away the surface in view is, as a fraction of the finder's reach of
+twice the distance it holds."""
 
 
 @st.composite
@@ -101,7 +109,7 @@ def forward_axis(embodiment: Embodiment) -> npt.NDArray[np.float64]:
 
 
 def surface_distance_ahead(simulator: MuJoCoSimulator, embodiment: Embodiment) -> float:
-    """Measure, independently of the reflex, how far the surface ahead is.
+    """Measure, independently of the finder, how far the surface ahead is.
 
     Returns:
         Distance from the agent to the first surface along its forward axis, or
@@ -118,6 +126,24 @@ def surface_distance_ahead(simulator: MuJoCoSimulator, embodiment: Embodiment) -
         np.zeros(1, dtype=np.int32),
         None,
     )
+
+
+def rotation_looking_along(
+    direction: npt.NDArray[np.float64], roll: float
+) -> QuaternionWXYZ:
+    """Build an agent rotation, independently of the finder.
+
+    Returns:
+        A rotation whose -Z axis is `direction`, rolled by `roll` about it.
+    """
+    z = -direction
+    helper = np.array([1.0, 0.0, 0.0]) if abs(z[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    x = np.cross(helper, z)
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    x, y = np.cos(roll) * x + np.sin(roll) * y, np.cos(roll) * y - np.sin(roll) * x
+    matrix = np.stack([x, y, z], axis=1)
+    return cast("QuaternionWXYZ", tuple(Rotation.from_matrix(matrix).as_quat()))
 
 
 MIN_DIRECTIONS = 2
@@ -203,176 +229,372 @@ def sphere_scenes(
     )
 
 
-sensor_gaps_within_search_range = st.floats(
-    min_value=0.001, max_value=0.8 * SEARCH_RANGE
+sensor_gaps_out_of_view = st.floats(
+    min_value=2.1 * MAX_DISTANCE, max_value=0.8 * SEARCH_RANGE
 )
-"""Stops short of `SEARCH_RANGE`: only the ray aimed at the sphere's centre is as
-short as the gap, and the search rays are a few degrees apart."""
+"""Beyond the finder's reach of twice the distance it holds, so the sphere is not
+in view. Stops short of `SEARCH_RANGE`: only the ray aimed at the sphere's centre
+is as short as the gap, and the search rays are a few degrees apart."""
 
 sensor_gaps_beyond_search_range = st.floats(
-    min_value=1.1 * SEARCH_RANGE, max_value=2 * SEARCH_RANGE
+    min_value=1.3 * SEARCH_RANGE, max_value=2 * SEARCH_RANGE
 )
+"""Far enough that no slide in these tests brings the sphere into search range."""
 
 sensor_gaps_inside_sphere = st.floats(min_value=0.001, max_value=MIN_SPHERE_RADIUS)
 """Depths below the surface, down to the centre of the smallest sphere."""
 
-distances_reaching_contact_range = st.floats(
-    min_value=MIN_DISTANCE, max_value=CONTACT_RANGE / 2
-)
-distances_reaching_past_contact_range = st.floats(
-    min_value=CONTACT_RANGE / 2, max_value=2 * CONTACT_RANGE
-)
-
 slide_distances = st.floats(min_value=-0.1, max_value=0.1)
 """Signed; far smaller than `CUBE_HALF_SIZE`, so a slide stays on the cube's face."""
 
-obstacle_gaps = st.floats(min_value=0.01, max_value=0.1)
-"""How far the sensor has to travel before it is `distance` from an obstacle."""
+edge_gaps = st.floats(min_value=0.01, max_value=0.1)
+"""How far the sensor starts from the edge of the face it is seated on."""
 
-slide_margins = st.floats(min_value=0.001, max_value=0.05)
-"""By how much a slide overshoots, or falls short of, an obstacle or an edge."""
-
-slide_signs = st.sampled_from([1.0, -1.0])
-"""Sign of the slide distance; the slide direction is flipped to match."""
+overshoots = st.floats(min_value=0.001, max_value=0.05)
+"""By how much a slide carries the sensor past an edge."""
 
 
 class SettleTest(unittest.TestCase):
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._slide")
-    def test_calls_slide(
+    @given(distance=distances, slide_distance=slide_distances)
+    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._set_pose")
+    @patch(
+        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
+        "._nearest_surface"
+    )
+    @patch(
+        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
+        "._surface_in_view"
+    )
+    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._pose")
+    def test_calls_surface_in_view(
         self,
-        slide_mock: MagicMock,
-        seat_mock: MagicMock,  # noqa: ARG002
-        search_mock: MagicMock,  # noqa: ARG002
-    ) -> None:
-        reflex = RayCastSurfaceReflex(
-            embodiment=MagicMock(),
-            sensor_offset=ZERO_VECTOR,
-            half_fov_tan=HALF_FOV_TAN,
-        )
-        slide_direction_sentinel = (0.0, 1.0, 0.0)
-
-        reflex.settle(
-            MIN_DISTANCE,
-            slide_distance=MAX_DISTANCE,
-            slide_direction=slide_direction_sentinel,
-        )
-
-        slide_mock.assert_called_once()
-        nptest.assert_array_equal(
-            slide_mock.call_args.args[0], slide_direction_sentinel
-        )
-        self.assertEqual(slide_mock.call_args.args[1:], (MAX_DISTANCE, MIN_DISTANCE))
-
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._slide")
-    def test_does_not_call_slide_given_no_slide_distance(
-        self,
-        slide_mock: MagicMock,
-        seat_mock: MagicMock,  # noqa: ARG002
-        search_mock: MagicMock,  # noqa: ARG002
-    ) -> None:
-        reflex = RayCastSurfaceReflex(
-            embodiment=MagicMock(),
-            sensor_offset=ZERO_VECTOR,
-            half_fov_tan=HALF_FOV_TAN,
-        )
-
-        reflex.settle(MIN_DISTANCE)
-
-        slide_mock.assert_not_called()
-
-    @given(distance=distances_reaching_contact_range)
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    def test_calls_seat_reaching_as_far_as_contact_range(
-        self,
-        seat_mock: MagicMock,
-        search_mock: MagicMock,  # noqa: ARG002
+        pose_mock: MagicMock,
+        surface_in_view_mock: MagicMock,
+        nearest_surface_mock: MagicMock,
+        set_pose_mock: MagicMock,  # noqa: ARG002
         distance: float,
+        slide_distance: float,
     ) -> None:
-        reflex = RayCastSurfaceReflex(
+        """The view is taken from where the slide ends, reaching twice `distance`."""
+        finder = RayCastSurfaceFinder(
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            contact_range=CONTACT_RANGE,
+        )
+        pose_mock.return_value = (np.array([1.0, 2.0, 3.0]), sentinel.rotation)
+        surface_in_view_mock.return_value = None
+        nearest_surface_mock.return_value = None
+
+        finder.settle(
+            distance, slide_distance=slide_distance, slide_direction=(0.0, 1.0, 0.0)
         )
 
-        reflex.settle(distance)
+        surface_in_view_mock.assert_called_once()
+        position, rotation = surface_in_view_mock.call_args.args
+        nptest.assert_allclose(position, (1.0, 2.0 + slide_distance, 3.0))
+        self.assertIs(rotation, sentinel.rotation)
+        self.assertEqual(surface_in_view_mock.call_args.kwargs, {"reach": 2 * distance})
 
-        seat_mock.assert_called_once_with(distance, CONTACT_RANGE)
-
-    @given(distance=distances_reaching_past_contact_range)
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    def test_calls_seat_reaching_as_far_as_twice_the_distance(
+    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._set_pose")
+    @patch(
+        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
+        "._nearest_surface"
+    )
+    @patch(
+        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
+        "._surface_in_view"
+    )
+    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._pose")
+    def test_calls_nearest_surface(
         self,
-        seat_mock: MagicMock,
-        search_mock: MagicMock,  # noqa: ARG002
+        pose_mock: MagicMock,
+        surface_in_view_mock: MagicMock,
+        nearest_surface_mock: MagicMock,
+        set_pose_mock: MagicMock,  # noqa: ARG002
+    ) -> None:
+        finder = RayCastSurfaceFinder(
+            embodiment=MagicMock(),
+            sensor_offset=ZERO_VECTOR,
+            half_fov_tan=HALF_FOV_TAN,
+        )
+        position_sentinel = np.array([1.0, 2.0, 3.0])
+        pose_mock.return_value = (position_sentinel, sentinel.rotation)
+        surface_in_view_mock.return_value = None
+        nearest_surface_mock.return_value = None
+
+        finder.settle(MIN_DISTANCE)
+
+        nearest_surface_mock.assert_called_once()
+        position, rotation = nearest_surface_mock.call_args.args
+        nptest.assert_array_equal(position, position_sentinel)
+        self.assertIs(rotation, sentinel.rotation)
+
+    @given(
+        distance=distances,
+        reach_fraction=reach_fractions,
+        tilt=view_tilts,
+        azimuth=angles,
+        roll=angles,
+    )
+    @settings(deadline=None)
+    def test_seats_sensor_over_point_it_looks_at_on_flat_surface_in_view(
+        self,
         distance: float,
+        reach_fraction: float,
+        tilt: float,
+        azimuth: float,
+        roll: float,
     ) -> None:
-        reflex = RayCastSurfaceReflex(
-            embodiment=MagicMock(),
+        # The agent looks at the centre of the top face of a cube, which is at
+        # the origin, from a direction tilted away from straight down.
+        direction = np.array(
+            [
+                np.sin(tilt) * np.cos(azimuth),
+                np.sin(tilt) * np.sin(azimuth),
+                -np.cos(tilt),
+            ]
+        )
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={},
+                    position=cast(
+                        "VectorXYZ",
+                        tuple(-direction * reach_fraction * 2 * distance),
+                    ),
+                    rotation=rotation_looking_along(direction, roll),
+                )
+            ]
+        )
+        simulator.add_object(
+            "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
+        )
+        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
+        finder = RayCastSurfaceFinder(
+            embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            contact_range=CONTACT_RANGE,
         )
 
-        reflex.settle(distance)
+        finder.settle(distance)
 
-        seat_mock.assert_called_once_with(distance, 2 * distance)
+        nptest.assert_allclose(
+            embodiment.position, (0.0, 0.0, distance), atol=POSITION_TOLERANCE
+        )
+        nptest.assert_allclose(
+            forward_axis(embodiment), (0.0, 0.0, -1.0), atol=DIRECTION_TOLERANCE
+        )
 
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    def test_calls_search(
+    @given(
+        radius=sphere_radii,
+        point_direction=unit_vectors(),
+        distance=distances,
+        reach_fraction=reach_fractions,
+        tilt=view_tilts,
+        azimuth=angles,
+        roll=angles,
+    )
+    @settings(deadline=None)
+    def test_seats_sensor_at_distance_from_curved_surface_in_view(
         self,
-        seat_mock: MagicMock,
-        search_mock: MagicMock,
+        radius: float,
+        point_direction: npt.NDArray[np.float64],
+        distance: float,
+        reach_fraction: float,
+        tilt: float,
+        azimuth: float,
+        roll: float,
     ) -> None:
-        reflex = RayCastSurfaceReflex(
-            embodiment=MagicMock(),
+        """Checks the stand-off only: the normal is a mean over the view."""
+        # The agent looks at a point on a sphere from a direction tilted away from
+        # the inward normal there.
+        inward = Rotation.from_quat(rotation_looking_along(-point_direction, azimuth))
+        direction = inward.as_matrix() @ np.array([np.sin(tilt), 0.0, -np.cos(tilt)])
+        sensor = point_direction * radius - direction * reach_fraction * 2 * distance
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={},
+                    position=cast("VectorXYZ", tuple(sensor)),
+                    rotation=rotation_looking_along(direction, roll),
+                )
+            ]
+        )
+        simulator.add_object("sphere", scale=(radius,) * 3)
+        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
+        finder = RayCastSurfaceFinder(
+            embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            contact_range=CONTACT_RANGE,
         )
-        seat_mock.return_value = False
 
-        reflex.settle(CONTACT_RANGE)
+        finder.settle(distance)
 
-        search_mock.assert_called_once_with(CONTACT_RANGE, 2 * CONTACT_RANGE)
+        nptest.assert_allclose(
+            surface_distance_ahead(simulator, embodiment),
+            distance,
+            atol=POSITION_TOLERANCE,
+        )
 
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._search")
-    @patch("tbp.monty.simulators.mujoco.surface_reflex.RayCastSurfaceReflex._seat")
-    def test_returns_search_result_given_sensor_not_seated(
+    @given(
+        radius=sphere_radii,
+        point_direction=unit_vectors(),
+        distance=distances,
+        reach_fraction=reach_fractions,
+        roll=angles,
+    )
+    @settings(deadline=None)
+    def test_seats_sensor_facing_center_of_sphere_it_looks_at_head_on(
         self,
-        seat_mock: MagicMock,
-        search_mock: MagicMock,
+        radius: float,
+        point_direction: npt.NDArray[np.float64],
+        distance: float,
+        reach_fraction: float,
+        roll: float,
     ) -> None:
-        reflex = RayCastSurfaceReflex(
-            embodiment=MagicMock(),
+        """The mean normal of a view that is symmetric about the sensor's axis."""
+        sensor = point_direction * (radius + reach_fraction * 2 * distance)
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={},
+                    position=cast("VectorXYZ", tuple(sensor)),
+                    rotation=rotation_looking_along(-point_direction, roll),
+                )
+            ]
+        )
+        simulator.add_object("sphere", scale=(radius,) * 3)
+        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
+        finder = RayCastSurfaceFinder(
+            embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
-        seat_mock.return_value = False
-        search_mock.return_value = sentinel.found
 
-        found = reflex.settle(MIN_DISTANCE)
+        finder.settle(distance)
 
-        self.assertIs(found, sentinel.found)
+        nptest.assert_allclose(
+            embodiment.position,
+            point_direction * (radius + distance),
+            atol=POSITION_TOLERANCE,
+        )
+        nptest.assert_allclose(
+            forward_axis(embodiment), -point_direction, atol=DIRECTION_TOLERANCE
+        )
+
+    @given(
+        distance=distances,
+        edge_overhang=st.floats(min_value=0.01, max_value=0.045),
+    )
+    @settings(deadline=None)
+    def test_seats_sensor_over_nearest_point_in_view_given_it_looks_past_an_edge(
+        self,
+        distance: float,
+        edge_overhang: float,
+    ) -> None:
+        # The agent looks straight down, `distance` above the level of the top
+        # face of a cube but just beyond the face's +X edge. Rays that lean back
+        # by `HALF_FOV_TAN` and by half of it land on the face; the latter are the
+        # shorter. `edge_overhang` is a fraction of `distance`.
+        overhang = edge_overhang * distance
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={},
+                    position=(CUBE_HALF_SIZE + overhang, 0.0, distance),
+                )
+            ]
+        )
+        simulator.add_object(
+            "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
+        )
+        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
+        finder = RayCastSurfaceFinder(
+            embodiment=embodiment,
+            sensor_offset=ZERO_VECTOR,
+            half_fov_tan=HALF_FOV_TAN,
+            rays_per_side=RAYS_PER_SIDE,
+        )
+
+        finder.settle(distance)
+
+        nptest.assert_allclose(
+            embodiment.position,
+            (CUBE_HALF_SIZE + overhang - HALF_FOV_TAN[0] / 2 * distance, 0.0, distance),
+            atol=POSITION_TOLERANCE,
+        )
+        nptest.assert_allclose(
+            forward_axis(embodiment), (0.0, 0.0, -1.0), atol=DIRECTION_TOLERANCE
+        )
+
+    @given(
+        distance=distances,
+        height_fraction=st.floats(min_value=0.3, max_value=0.9),
+        roll=angles,
+    )
+    @settings(deadline=None)
+    def test_seats_sensor_on_nearest_surface_given_surface_in_view_is_out_of_reach(
+        self,
+        distance: float,
+        height_fraction: float,
+        roll: float,
+    ) -> None:
+        # The agent hovers above the top face of a cube, closer than `distance`,
+        # looking along the face. The rays of its view that lean towards the face
+        # meet it more than twice `distance` away; the face is nearest straight
+        # below the agent.
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={},
+                    position=(0.0, 0.0, height_fraction * distance),
+                    rotation=rotation_looking_along(np.array([1.0, 0.0, 0.0]), roll),
+                )
+            ]
+        )
+        simulator.add_object(
+            "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
+        )
+        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
+        finder = RayCastSurfaceFinder(
+            embodiment=embodiment,
+            sensor_offset=ZERO_VECTOR,
+            half_fov_tan=HALF_FOV_TAN,
+        )
+
+        finder.settle(distance)
+
+        # The search rays are a few degrees apart, so the nearest one need not be
+        # exactly vertical.
+        nptest.assert_allclose(embodiment.position[:2], (0.0, 0.0), atol=0.1 * distance)
+        nptest.assert_allclose(
+            embodiment.position[2], distance, atol=POSITION_TOLERANCE
+        )
+        nptest.assert_allclose(
+            forward_axis(embodiment), (0.0, 0.0, -1.0), atol=DIRECTION_TOLERANCE
+        )
 
     @given(
         scene=st.one_of(
             # The sensor starts outside the sphere, looking anywhere.
-            sphere_scenes(sensor_gaps=sensor_gaps_within_search_range),
+            sphere_scenes(sensor_gaps=sensor_gaps_out_of_view),
             # The sensor starts inside the sphere.
             sphere_scenes(sensor_gaps=sensor_gaps_inside_sphere, inside=True),
         ),
         distance=distances,
     )
     @settings(deadline=None)
-    def test_seats_sensor_at_distance_from_sphere_facing_its_center(
+    def test_seats_sensor_at_distance_from_sphere_facing_its_center_given_none_in_view(
         self,
         scene: SphereScene,
         distance: float,
@@ -390,17 +612,16 @@ class SettleTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(scene.radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=scene.sensor_offset,
             half_fov_tan=HALF_FOV_TAN,
             search_range=SEARCH_RANGE,
         )
 
-        found = reflex.settle(distance)
+        finder.settle(distance)
 
         sensor = sensor_position(embodiment, scene.sensor_offset)
-        self.assertTrue(found)
         nptest.assert_allclose(
             np.linalg.norm(sensor), scene.radius + distance, atol=POSITION_TOLERANCE
         )
@@ -413,12 +634,16 @@ class SettleTest(unittest.TestCase):
     @given(
         scene=sphere_scenes(sensor_gaps=sensor_gaps_beyond_search_range),
         distance=distances,
+        slide_distance=slide_distances,
+        slide_direction=unit_vectors(),
     )
     @settings(deadline=None)
-    def test_returns_false_and_stays_put_given_no_surface_in_search_range(
+    def test_only_slides_given_no_surface_in_search_range(
         self,
         scene: SphereScene,
         distance: float,
+        slide_distance: float,
+        slide_direction: npt.NDArray[np.float64],
     ) -> None:
         simulator = MuJoCoSimulator(
             agents=[
@@ -433,18 +658,23 @@ class SettleTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(scene.radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=scene.sensor_offset,
             half_fov_tan=HALF_FOV_TAN,
             search_range=SEARCH_RANGE,
         )
 
-        found = reflex.settle(distance)
+        finder.settle(
+            distance,
+            slide_distance=slide_distance,
+            slide_direction=cast("VectorXYZ", tuple(slide_direction)),
+        )
 
-        self.assertFalse(found)
         nptest.assert_allclose(
-            embodiment.position, scene.agent_position, atol=POSITION_TOLERANCE
+            embodiment.position,
+            np.array(scene.agent_position) + slide_distance * slide_direction,
+            atol=POSITION_TOLERANCE,
         )
         nptest.assert_allclose(
             Rotation.from_quat(embodiment.rotation).as_matrix(),
@@ -479,14 +709,14 @@ class SettleTest(unittest.TestCase):
             scale=(MIN_SPHERE_RADIUS,) * 3,
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
             search_range=SEARCH_RANGE,
         )
 
-        reflex.settle(distance)
+        finder.settle(distance)
 
         nptest.assert_allclose(
             embodiment.position,
@@ -511,7 +741,7 @@ class SettleTest(unittest.TestCase):
     ) -> None:
         # The agent starts inside a cube whose top face is at Z = 0, `depth` below
         # that face. It looks along the +X axis at the cube's +X face, which is
-        # further away than the top face but near enough to be in contact range.
+        # further away than the top face but near enough to be in view.
         simulator = MuJoCoSimulator(
             agents=[
                 partial(
@@ -530,14 +760,13 @@ class SettleTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            contact_range=CONTACT_RANGE,
         )
 
-        reflex.settle(distance)
+        finder.settle(distance)
 
         nptest.assert_allclose(
             embodiment.position[2], distance, atol=POSITION_TOLERANCE
@@ -579,14 +808,14 @@ class SettleTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
         slide_direction = (np.cos(slide_angle), np.sin(slide_angle), 0.0)
 
-        reflex.settle(
+        finder.settle(
             distance, slide_distance=slide_distance, slide_direction=slide_direction
         )
 
@@ -607,120 +836,8 @@ class SettleTest(unittest.TestCase):
 
     @given(
         distance=distances,
-        obstacle_gap=obstacle_gaps,
-        overshoot=slide_margins,
-        slide_sign=slide_signs,
-    )
-    @settings(deadline=None)
-    def test_stops_at_and_seats_on_obstacle_in_slide_path(
-        self,
-        distance: float,
-        obstacle_gap: float,
-        overshoot: float,
-        slide_sign: float,
-    ) -> None:
-        # The agent starts seated on a floor, looking down at it. A wall rises
-        # from the floor further along the +X axis.
-        simulator = MuJoCoSimulator(
-            agents=[
-                partial(
-                    SurfaceAgent,
-                    agent_id=AGENT_ID,
-                    sensor_configs={},
-                    position=(0.0, 0.0, distance),
-                )
-            ]
-        )
-        simulator.add_object(
-            "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
-        )
-        simulator.add_object(
-            "box",
-            position=(obstacle_gap + distance + CUBE_HALF_SIZE, 0.0, CUBE_HALF_SIZE),
-            scale=(CUBE_HALF_SIZE,) * 3,
-        )
-        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
-            embodiment=embodiment,
-            sensor_offset=ZERO_VECTOR,
-            half_fov_tan=HALF_FOV_TAN,
-        )
-
-        reflex.settle(
-            distance,
-            slide_distance=slide_sign * (obstacle_gap + overshoot),
-            slide_direction=(slide_sign, 0.0, 0.0),
-        )
-
-        nptest.assert_allclose(
-            embodiment.position,
-            (obstacle_gap, 0.0, distance),
-            atol=POSITION_TOLERANCE,
-        )
-        nptest.assert_allclose(
-            forward_axis(embodiment), (1.0, 0.0, 0.0), atol=DIRECTION_TOLERANCE
-        )
-
-    @given(
-        distance=distances,
-        slide_distance=st.floats(min_value=0.01, max_value=0.1),
-        clearance=slide_margins,
-    )
-    @settings(deadline=None)
-    def test_stays_on_surface_given_obstacle_beyond_slide_path(
-        self,
-        distance: float,
-        slide_distance: float,
-        clearance: float,
-    ) -> None:
-        # The agent starts seated on a floor, looking down at it. A wall rises
-        # from the floor further along the +X axis.
-        simulator = MuJoCoSimulator(
-            agents=[
-                partial(
-                    SurfaceAgent,
-                    agent_id=AGENT_ID,
-                    sensor_configs={},
-                    position=(0.0, 0.0, distance),
-                )
-            ]
-        )
-        simulator.add_object(
-            "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
-        )
-        simulator.add_object(
-            "box",
-            position=(
-                slide_distance + distance + clearance + CUBE_HALF_SIZE,
-                0.0,
-                CUBE_HALF_SIZE,
-            ),
-            scale=(CUBE_HALF_SIZE,) * 3,
-        )
-        embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
-            embodiment=embodiment,
-            sensor_offset=ZERO_VECTOR,
-            half_fov_tan=HALF_FOV_TAN,
-        )
-
-        reflex.settle(
-            distance, slide_distance=slide_distance, slide_direction=(1.0, 0.0, 0.0)
-        )
-
-        nptest.assert_allclose(
-            embodiment.position,
-            (slide_distance, 0.0, distance),
-            atol=POSITION_TOLERANCE,
-        )
-        nptest.assert_allclose(
-            forward_axis(embodiment), (0.0, 0.0, -1.0), atol=DIRECTION_TOLERANCE
-        )
-
-    @given(
-        distance=distances,
-        edge_gap=obstacle_gaps,
-        overshoot=slide_margins,
+        edge_gap=edge_gaps,
+        overshoot=overshoots,
     )
     @settings(deadline=None)
     def test_seats_sensor_back_on_object_given_slide_past_its_edge(
@@ -745,19 +862,18 @@ class SettleTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        reflex = RayCastSurfaceReflex(
+        finder = RayCastSurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        found = reflex.settle(
+        finder.settle(
             distance,
             slide_distance=edge_gap + overshoot,
             slide_direction=(1.0, 0.0, 0.0),
         )
 
-        self.assertTrue(found)
         nptest.assert_allclose(
             surface_distance_ahead(simulator, embodiment),
             distance,
@@ -774,7 +890,7 @@ class LookAlongTest(unittest.TestCase):
     ) -> None:
         matrix = Rotation.from_quat(rotation).as_matrix()
 
-        turned = RayCastSurfaceReflex._look_along(matrix, new_forward)
+        turned = RayCastSurfaceFinder._look_along(matrix, new_forward)
 
         nptest.assert_allclose(-turned[:, 2], new_forward, atol=POSITION_TOLERANCE)
 
@@ -788,7 +904,7 @@ class LookAlongTest(unittest.TestCase):
         matrix = Rotation.from_quat(rotation).as_matrix()
         cos_forward_turn = -matrix[:, 2] @ new_forward
 
-        turned = RayCastSurfaceReflex._look_along(matrix, new_forward)
+        turned = RayCastSurfaceFinder._look_along(matrix, new_forward)
 
         nptest.assert_allclose(
             np.trace(turned @ matrix.T),

@@ -651,8 +651,8 @@ zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
 
 
 class ActuateSettleOnSurfaceTest(TestCase):
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
-    def test_calls_settle(self, reflex_class_mock: MagicMock) -> None:
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_settle(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
             agent_id=AGENT_ID,
@@ -669,15 +669,15 @@ class ActuateSettleOnSurfaceTest(TestCase):
 
         agent.actuate_settle_on_surface(action)
 
-        reflex_class_mock.return_value.settle.assert_called_once_with(
+        finder_class_mock.return_value.settle.assert_called_once_with(
             distance=sentinel.distance,
             slide_distance=sentinel.slide_distance,
             slide_direction=sentinel.slide_direction,
         )
 
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
-    def test_calls_reflex_with_surface_sensor_position_and_agent_ranges(
-        self, reflex_class_mock: MagicMock
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_finder_with_surface_sensor_position(
+        self, finder_class_mock: MagicMock
     ) -> None:
         surface_sensor_id = SensorID("surface_sensor")
         agent = SurfaceAgent(
@@ -692,26 +692,22 @@ class ActuateSettleOnSurfaceTest(TestCase):
                 ),
             },
             surface_sensor_id=surface_sensor_id,
-            contact_range=sentinel.contact_range,
-            search_range=sentinel.search_range,
         )
 
         agent.actuate_settle_on_surface(
             SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
         )
 
-        reflex_class_mock.assert_called_once()
-        reflex_arguments = reflex_class_mock.call_args.kwargs
-        assert reflex_arguments["embodiment"] is agent._embodiment
-        assert reflex_arguments["sensor_offset"] is sentinel.position
-        assert reflex_arguments["contact_range"] is sentinel.contact_range
-        assert reflex_arguments["search_range"] is sentinel.search_range
+        finder_class_mock.assert_called_once()
+        finder_arguments = finder_class_mock.call_args.kwargs
+        assert finder_arguments["embodiment"] is agent._embodiment
+        assert finder_arguments["sensor_offset"] is sentinel.position
 
     @given(resolution=resolutions, zoom=zooms)
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
-    def test_calls_reflex_with_surface_sensor_field_of_view(
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_finder_with_surface_sensor_field_of_view(
         self,
-        reflex_class_mock: MagicMock,
+        finder_class_mock: MagicMock,
         resolution: Resolution2D,
         zoom: float,
     ) -> None:
@@ -735,7 +731,7 @@ class ActuateSettleOnSurfaceTest(TestCase):
         )
 
         np.testing.assert_allclose(
-            reflex_class_mock.call_args.kwargs["half_fov_tan"],
+            finder_class_mock.call_args.kwargs["half_fov_tan"],
             (half_fov_tan_horizontal, half_fov_tan_vertical),
         )
 
