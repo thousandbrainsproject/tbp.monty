@@ -26,6 +26,7 @@ from tbp.monty.frameworks.actions.actions import (
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SettleOnSurface,
     TurnLeft,
     TurnRight,
 )
@@ -38,6 +39,7 @@ from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import IDENTITY_QUATERNION, ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.observations import SensorObservation
+from tbp.monty.simulators.mujoco.surface_reflex import RayCastSurfaceReflex
 
 if TYPE_CHECKING:
     from tbp.monty.simulators.mujoco.simulator import MuJoCoSimulator
@@ -49,6 +51,9 @@ logger = logging.getLogger(__name__)
 # This value needs to stay in sync with the value in the `DepthTo3DLocations` transform.
 # TODO: Make this configurable
 DEFAULT_CAMERA_FOVH: float = 90.0
+
+# The sensor a SurfaceAgent keeps on the surface, unless configured otherwise.
+DEFAULT_SURFACE_SENSOR_ID = SensorID("patch")
 
 
 def zoom_fovy(base_fovh: float, resolution: Resolution2D, zoom: float) -> float:
@@ -491,11 +496,34 @@ class SurfaceAgent(Agent):
         sensor_configs: dict[SensorID, SensorConfig],
         position: VectorXYZ = ZERO_VECTOR,
         rotation: QuaternionWXYZ = IDENTITY_QUATERNION,
+        surface_sensor_id: SensorID = DEFAULT_SURFACE_SENSOR_ID,
+        contact_range: float = 0.05,
+        search_range: float = 1.0,
     ):
+        """Initialize the agent.
+
+        Args:
+            simulator: The simulator the agent lives in.
+            agent_id: The agent's ID.
+            sensor_configs: The agent's sensors.
+            position: Initial position.
+            rotation: Initial rotation.
+            surface_sensor_id: The sensor that `SettleOnSurface` keeps on the
+                surface.
+            contact_range: Beyond this distance the surface sensor is considered
+                to be off the surface. Should not exceed the depth at which the
+                sensor's observations are clipped.
+            search_range: How far away `SettleOnSurface` looks for a lost surface.
+        """
         self._embodiment = Embodiment(
             simulator, agent_id, sensor_configs, position, rotation
         )
         self.id = agent_id
+        self._surface_sensor_config = sensor_configs.get(surface_sensor_id)
+        self._surface_sensor_id = surface_sensor_id
+        self._contact_range = contact_range
+        self._search_range = search_range
+        self._surface_reflex: RayCastSurfaceReflex | None = None
 
     @property
     def state(self) -> AgentState:
@@ -569,6 +597,42 @@ class SurfaceAgent(Agent):
 
         self._embodiment.position = (
             np.array(self._embodiment.position) + direction * action.distance
+        )
+
+    def actuate_settle_on_surface(self, action: SettleOnSurface) -> None:
+        """Slides along the surface, then seats the surface sensor on it.
+
+        All of the movements needed to follow the surface, or to find it again,
+        happen here. See `RayCastSurfaceReflex`.
+
+        Raises:
+            ValueError: If the agent does not have its surface sensor.
+        """
+        if self._surface_reflex is None:
+            config = self._surface_sensor_config
+            if config is None:
+                raise ValueError(
+                    f"{self} has no sensor '{self._surface_sensor_id}' to keep on "
+                    "the surface"
+                )
+            half_fov_tan_y = np.tan(
+                np.deg2rad(
+                    zoom_fovy(DEFAULT_CAMERA_FOVH, config.resolution, config.zoom)
+                )
+                / 2.0
+            )
+            aspect = config.resolution.width / config.resolution.height
+            self._surface_reflex = RayCastSurfaceReflex(
+                embodiment=self._embodiment,
+                sensor_offset=config.position,
+                half_fov_tan=(half_fov_tan_y * aspect, half_fov_tan_y),
+                contact_range=self._contact_range,
+                search_range=self._search_range,
+            )
+        self._surface_reflex.settle(
+            distance=action.distance,
+            slide_distance=action.slide_distance,
+            slide_direction=action.slide_direction,
         )
 
     def actuate_set_agent_pose(self, action: SetAgentPose) -> None:

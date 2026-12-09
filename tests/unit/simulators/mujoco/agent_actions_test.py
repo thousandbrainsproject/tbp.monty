@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import ClassVar, Concatenate, ParamSpec, Self, cast
 from unittest import TestCase
+from unittest.mock import MagicMock, patch, sentinel
 
 import hypothesis.strategies as st
 import numpy as np
@@ -31,11 +32,12 @@ from tbp.monty.frameworks.actions.actions import (
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SettleOnSurface,
     TurnLeft,
     TurnRight,
 )
 from tbp.monty.frameworks.agents import AgentID
-from tbp.monty.frameworks.sensors import SensorConfig, SensorID
+from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import (
     DEFAULT_TOLERANCE,
@@ -45,7 +47,13 @@ from tbp.monty.math import (
     VectorXYZ,
 )
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
-from tbp.monty.simulators.mujoco.agents import Axis, DistantAgent, SurfaceAgent
+from tbp.monty.simulators.mujoco.agents import (
+    DEFAULT_CAMERA_FOVH,
+    DEFAULT_SURFACE_SENSOR_ID,
+    Axis,
+    DistantAgent,
+    SurfaceAgent,
+)
 from tbp.monty.simulators.mujoco.simulator import (
     DEFAULT_RESOLUTION,
     ActuateMethodMissing,
@@ -627,3 +635,150 @@ class ActionsTest(TestCase):
 
         # Invariant: MoveTangentially should not rotate the agent's orientation.
         assert agent_rot.approx_equal(rotation), "MoveTangentially rotated the agent."
+
+
+MAX_RESOLUTION = 256
+"""Bounds the width and height of the surface sensor's resolution, in pixels."""
+
+MAX_ZOOM = 20.0
+
+resolutions = st.builds(
+    Resolution2D,
+    width=st.integers(min_value=1, max_value=MAX_RESOLUTION),
+    height=st.integers(min_value=1, max_value=MAX_RESOLUTION),
+)
+zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
+
+
+class ActuateSettleOnSurfaceTest(TestCase):
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
+    def test_calls_settle(self, reflex_class_mock: MagicMock) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+        )
+        action = SettleOnSurface(
+            agent_id=AGENT_ID,
+            distance=sentinel.distance,
+            slide_distance=sentinel.slide_distance,
+            slide_direction=sentinel.slide_direction,
+        )
+
+        agent.actuate_settle_on_surface(action)
+
+        reflex_class_mock.return_value.settle.assert_called_once_with(
+            distance=sentinel.distance,
+            slide_distance=sentinel.slide_distance,
+            slide_direction=sentinel.slide_direction,
+        )
+
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
+    def test_calls_reflex_with_surface_sensor_position_and_agent_ranges(
+        self, reflex_class_mock: MagicMock
+    ) -> None:
+        surface_sensor_id = SensorID("surface_sensor")
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.other_position
+                ),
+                surface_sensor_id: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.position
+                ),
+            },
+            surface_sensor_id=surface_sensor_id,
+            contact_range=sentinel.contact_range,
+            search_range=sentinel.search_range,
+        )
+
+        agent.actuate_settle_on_surface(
+            SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+        )
+
+        reflex_class_mock.assert_called_once()
+        reflex_arguments = reflex_class_mock.call_args.kwargs
+        assert reflex_arguments["embodiment"] is agent._embodiment
+        assert reflex_arguments["sensor_offset"] is sentinel.position
+        assert reflex_arguments["contact_range"] is sentinel.contact_range
+        assert reflex_arguments["search_range"] is sentinel.search_range
+
+    @given(resolution=resolutions, zoom=zooms)
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceReflex")
+    def test_calls_reflex_with_surface_sensor_field_of_view(
+        self,
+        reflex_class_mock: MagicMock,
+        resolution: Resolution2D,
+        zoom: float,
+    ) -> None:
+        """Zooming in divides the tangent of half the field of view by the zoom."""
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
+                    resolution=resolution, zoom=zoom
+                )
+            },
+        )
+        half_fov_tan_horizontal = np.tan(np.deg2rad(DEFAULT_CAMERA_FOVH) / 2) / zoom
+        half_fov_tan_vertical = (
+            half_fov_tan_horizontal * resolution.height / resolution.width
+        )
+
+        agent.actuate_settle_on_surface(
+            SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+        )
+
+        np.testing.assert_allclose(
+            reflex_class_mock.call_args.kwargs["half_fov_tan"],
+            (half_fov_tan_horizontal, half_fov_tan_vertical),
+        )
+
+    def test_raises_value_error_given_agent_without_surface_sensor(self) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+        )
+
+        with pytest.raises(ValueError, match="no sensor"):
+            agent.actuate_settle_on_surface(
+                SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+            )
+
+    def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
+        """The agent starts at the origin looking down the -Z axis at a sphere."""
+        radius = 0.1
+        distance = 0.025
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={
+                        DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
+                            resolution=DEFAULT_RESOLUTION, zoom=10.0
+                        )
+                    },
+                )
+            ]
+        )
+        self.addCleanup(simulator.close)
+        simulator.add_object(
+            "sphere", position=(0.0, 0.0, -0.5), scale=(radius, radius, radius)
+        )
+
+        simulator.step([SettleOnSurface(agent_id=AGENT_ID, distance=distance)])
+
+        np.testing.assert_allclose(
+            simulator.states[AGENT_ID].position,
+            (0.0, 0.0, -0.5 + radius + distance),
+            atol=DEFAULT_TOLERANCE,
+        )
