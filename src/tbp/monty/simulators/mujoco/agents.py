@@ -22,11 +22,12 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
+    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
-    SettleOnSurface,
+    SlideAlongSurface,
     TurnLeft,
     TurnRight,
 )
@@ -506,8 +507,8 @@ class SurfaceAgent(Agent):
             sensor_configs: The agent's sensors.
             position: Initial position.
             rotation: Initial rotation.
-            surface_sensor_id: The sensor that `SettleOnSurface` keeps on the
-                surface.
+            surface_sensor_id: The sensor that `MoveToSurface` and
+                `SlideAlongSurface` put on the surface.
         """
         self._embodiment = Embodiment(
             simulator, agent_id, sensor_configs, position, rotation
@@ -604,24 +605,35 @@ class SurfaceAgent(Agent):
             np.array(self._embodiment.position) + direction * action.distance
         )
 
-    def actuate_settle_on_surface(self, action: SettleOnSurface) -> None:
-        """Slides along the surface, then seats the surface sensor on it.
+    def actuate_move_to_surface(self, action: MoveToSurface) -> None:
+        """Seats the surface sensor on a surface.
 
         See `RayCastSurfaceFinder`.
+        """
+        self._require_surface_finder().move_to_surface(action.surface_distance)
+
+    def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
+        """Moves along the surface, then seats the surface sensor on it.
+
+        See `RayCastSurfaceFinder`.
+        """
+        self._require_surface_finder().move_to_surface(
+            action.surface_distance,
+            slide_distance=action.distance,
+            slide_direction=action.direction,
+        )
+
+    def _require_surface_finder(self) -> RayCastSurfaceFinder:
+        """Return the agent's surface finder.
 
         Raises:
             ValueError: If the agent does not have its surface sensor.
         """
         if self._surface_finder is None:
             raise ValueError(
-                f"{self} has no sensor '{self._surface_sensor_id}' to keep on the "
-                "surface"
+                f"{self} has no sensor '{self._surface_sensor_id}' to put on a surface"
             )
-        self._surface_finder.settle(
-            distance=action.distance,
-            slide_distance=action.slide_distance,
-            slide_direction=action.slide_direction,
-        )
+        return self._surface_finder
 
     def actuate_set_agent_pose(self, action: SetAgentPose) -> None:
         """Directly sets the agent's position and location."""

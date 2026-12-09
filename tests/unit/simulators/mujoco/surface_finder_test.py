@@ -254,7 +254,7 @@ overshoots = st.floats(min_value=0.001, max_value=0.05)
 """By how much a slide carries the sensor past an edge."""
 
 
-class SettleTest(unittest.TestCase):
+class MoveToSurfaceTest(unittest.TestCase):
     @given(distance=distances, slide_distance=slide_distances)
     @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._set_pose")
     @patch(
@@ -285,7 +285,7 @@ class SettleTest(unittest.TestCase):
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
-        finder.settle(
+        finder.move_to_surface(
             distance, slide_distance=slide_distance, slide_direction=(0.0, 1.0, 0.0)
         )
 
@@ -322,7 +322,7 @@ class SettleTest(unittest.TestCase):
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
-        finder.settle(MIN_DISTANCE)
+        finder.move_to_surface(MIN_DISTANCE)
 
         nearest_surface_mock.assert_called_once()
         position, rotation = nearest_surface_mock.call_args.args
@@ -378,7 +378,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             embodiment.position, (0.0, 0.0, distance), atol=POSITION_TOLERANCE
@@ -432,7 +432,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             surface_distance_ahead(simulator, embodiment),
@@ -477,7 +477,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             embodiment.position,
@@ -524,7 +524,7 @@ class SettleTest(unittest.TestCase):
             rays_per_side=RAYS_PER_SIDE,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             embodiment.position,
@@ -572,7 +572,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         # The search rays are a few degrees apart, so the nearest one need not be
         # exactly vertical.
@@ -619,7 +619,7 @@ class SettleTest(unittest.TestCase):
             search_range=SEARCH_RANGE,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         sensor = sensor_position(embodiment, scene.sensor_offset)
         nptest.assert_allclose(
@@ -665,7 +665,7 @@ class SettleTest(unittest.TestCase):
             search_range=SEARCH_RANGE,
         )
 
-        finder.settle(
+        finder.move_to_surface(
             distance,
             slide_distance=slide_distance,
             slide_direction=cast("VectorXYZ", tuple(slide_direction)),
@@ -716,7 +716,7 @@ class SettleTest(unittest.TestCase):
             search_range=SEARCH_RANGE,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             embodiment.position,
@@ -766,7 +766,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(distance)
+        finder.move_to_surface(distance)
 
         nptest.assert_allclose(
             embodiment.position[2], distance, atol=POSITION_TOLERANCE
@@ -815,7 +815,7 @@ class SettleTest(unittest.TestCase):
         )
         slide_direction = (np.cos(slide_angle), np.sin(slide_angle), 0.0)
 
-        finder.settle(
+        finder.move_to_surface(
             distance, slide_distance=slide_distance, slide_direction=slide_direction
         )
 
@@ -868,7 +868,7 @@ class SettleTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.settle(
+        finder.move_to_surface(
             distance,
             slide_distance=edge_gap + overshoot,
             slide_direction=(1.0, 0.0, 0.0),

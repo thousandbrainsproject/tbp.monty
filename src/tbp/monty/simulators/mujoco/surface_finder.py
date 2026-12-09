@@ -6,12 +6,13 @@
 # Use of this source code is governed by the MIT
 # license that can be found in the LICENSE file or at
 # https://opensource.org/licenses/MIT.
-"""Works out where a ``SettleOnSurface`` action leaves a surface agent.
+"""Works out where a surface agent ends up when told to get on a surface.
 
-This is simulator-side code: Monty only issues the ``SettleOnSurface`` action, and
-the MuJoCo surface agent uses this module to carry it out. Monty decides where to
-go along the surface; this finds the pose that puts the sensor at a fixed distance
-from the surface, looking down the surface normal, and moves the agent there.
+This is simulator-side code: Monty only issues ``MoveToSurface`` and
+``SlideAlongSurface`` actions, and the MuJoCo surface agent uses this module to
+carry them out. Monty decides where to go along the surface; this finds the pose
+that puts the sensor at a fixed distance from the surface, looking down the
+surface normal, and moves the agent there.
 
 The surface is measured with ray casts through the field of view of the sensor
 being seated, which is the depth that sensor would observe without rendering it.
@@ -95,28 +96,30 @@ class RayCastSurfaceFinder:
             [(u * half_fov_tan[0], v * half_fov_tan[1]) for v in grid for u in grid]
         )
 
-    def settle(
+    def move_to_surface(
         self,
-        distance: float,
+        surface_distance: float,
         slide_distance: float = 0.0,
         slide_direction: VectorXYZ = (0.0, 0.0, 0.0),
     ) -> None:
-        """Slide, then seat the sensor `distance` away from the surface.
+        """Slide, then seat the sensor `surface_distance` away from the surface.
 
         The sensor is seated on the surface in its view. If there is none within
-        twice `distance`, it is seated on the surface straight ahead, or failing
-        that on the nearest surface in any direction. If there is no surface
-        within search range either, the sensor stays where the slide left it.
+        twice `surface_distance`, it is seated on the surface straight ahead, or
+        failing that on the nearest surface in any direction. If there is no
+        surface within search range either, the sensor stays where the slide left
+        it.
 
         Args:
-            distance: The distance to hold between the sensor and the surface.
+            surface_distance: The distance to hold between the sensor and the
+                surface.
             slide_distance: How far to move before seating.
             slide_direction: Unit vector in world coordinates to move along.
         """
         position, mat = self._pose()
         position = position + slide_distance * np.array(slide_direction, dtype=float)
 
-        surface = self._surface_in_view(position, mat, reach=2 * distance)
+        surface = self._surface_in_view(position, mat, reach=2 * surface_distance)
         if surface is None:
             surface = self._nearest_surface(position, mat)
         if surface is None:
@@ -125,7 +128,9 @@ class RayCastSurfaceFinder:
             return
 
         point, normal = surface
-        self._set_pose(point + normal * distance, self._look_along(mat, -normal))
+        self._set_pose(
+            point + normal * surface_distance, self._look_along(mat, -normal)
+        )
 
     def _pose(self) -> tuple[np.ndarray, np.ndarray]:
         """Return the sensor position and the agent's rotation matrix."""

@@ -36,9 +36,10 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
+    MoveToSurface,
     SetAgentPose,
     SetSensorRotation,
-    SettleOnSurface,
+    SlideAlongSurface,
     TurnLeft,
     TurnRight,
 )
@@ -1109,8 +1110,8 @@ class SurfacePolicy(InformedPolicy):
 
         # The last surface-following action we asked the environment for.
         self.last_surface_policy_action = None
-        # Whether to re-seat the sensor where it is before moving on.
-        self._settle_in_place = False
+        # Whether to put the sensor on the surface where it is before moving on.
+        self._move_to_surface_next = False
 
     def reset(self) -> None:
         super().reset()
@@ -1126,11 +1127,11 @@ class SurfacePolicy(InformedPolicy):
     ) -> MotorPolicyResult:
         """Return a motor policy result containing the next actions to take.
 
-        Unless a goal-driven jump is in progress, the result is a single
-        `SettleOnSurface` action. We choose where to move along the surface; how
-        the sensor is kept on the surface, and how the surface is found when the
-        sensor is not on it, is left to the environment. The next observation is
-        taken once the sensor is seated again.
+        Unless a goal-driven jump is in progress, the result is a single action:
+        `SlideAlongSurface` to move along the surface, or `MoveToSurface` when the
+        sensor has to get on the surface first. We choose where to move; how the
+        sensor is put on the surface is left to the environment. The next
+        observation is taken once the sensor is on the surface.
 
         Args:
             ctx: The runtime context.
@@ -1152,26 +1153,26 @@ class SurfacePolicy(InformedPolicy):
                 return result
 
         if (
-            self._settle_in_place
+            self._move_to_surface_next
             or percept.get_feature_by_name("object_coverage") < 0.1
         ):
             # Either we have just jumped somewhere, or we cannot see the object
             # (as at the start of an episode): get (back) on the surface first.
             logger.debug(
-                "Settling on the surface; object coverage is "
+                "Moving to the surface; object coverage is "
                 + str(percept.get_feature_by_name("object_coverage"))
             )
-            self._settle_in_place = False
-            action = SettleOnSurface(
-                agent_id=self.agent_id, distance=self.desired_object_distance
+            self._move_to_surface_next = False
+            action: MoveToSurface | SlideAlongSurface = MoveToSurface(
+                agent_id=self.agent_id, surface_distance=self.desired_object_distance
             )
         else:
             move = self._move_tangentially(ctx, state, percept)
-            action = SettleOnSurface(
+            action = SlideAlongSurface(
                 agent_id=self.agent_id,
-                distance=self.desired_object_distance,
-                slide_distance=move.distance,
-                slide_direction=move.direction,
+                distance=move.distance,
+                direction=move.direction,
+                surface_distance=self.desired_object_distance,
             )
 
         self.last_surface_policy_action = action
@@ -1278,12 +1279,13 @@ class SurfacePolicy(InformedPolicy):
         return qt.quaternion(w, x, y, z)
 
     def _handle_successful_jump(self) -> None:
-        """Have the sensor seated where the jump landed before moving on.
+        """Have the sensor put on the surface where the jump landed.
 
         A jump only places the sensor roughly on the surface, so the next thing we
-        ask of the environment is to seat it properly, without sliding anywhere.
+        ask of the environment is to seat it properly, without moving along the
+        surface.
         """
-        self._settle_in_place = True
+        self._move_to_surface_next = True
 
         # TODO clean up where this is performed, and make variable names more
         #   general
@@ -1447,7 +1449,9 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         Returns:
             A MotorPolicyResult that contains the actions to take.
         """
-        if isinstance(self.last_surface_policy_action, SettleOnSurface):
+        if isinstance(
+            self.last_surface_policy_action, (MoveToSurface, SlideAlongSurface)
+        ):
             # The sensor has been seated on the surface since we last chose where
             # to go, so this is a location we visited by moving along the surface.
             self.tangent_locs.append(

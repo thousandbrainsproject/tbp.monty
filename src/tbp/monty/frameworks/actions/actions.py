@@ -36,6 +36,8 @@ __all__ = [
     "MoveTangentially",
     "MoveTangentiallyActionSampler",
     "MoveTangentiallyActuator",
+    "MoveToSurface",
+    "MoveToSurfaceActuator",
     "OrientHorizontal",
     "OrientHorizontalActionSampler",
     "OrientHorizontalActuator",
@@ -60,8 +62,8 @@ __all__ = [
     "SetYaw",
     "SetYawActionSampler",
     "SetYawActuator",
-    "SettleOnSurface",
-    "SettleOnSurfaceActuator",
+    "SlideAlongSurface",
+    "SlideAlongSurfaceActuator",
     "TurnLeft",
     "TurnLeftActionSampler",
     "TurnLeftActuator",
@@ -242,6 +244,33 @@ class MoveTangentially(Action):
 
     def act(self, actuator: MoveTangentiallyActuator) -> None:
         actuator.actuate_move_tangentially(self)
+
+
+class MoveToSurfaceActuator(Protocol):
+    def actuate_move_to_surface(self, action: MoveToSurface) -> None: ...
+
+
+class MoveToSurface(Action):
+    """Get onto a surface.
+
+    The agent places its surface sensor `surface_distance` away from a surface,
+    looking down the surface normal: the surface the sensor is already on, or
+    else the one straight ahead, or failing that the nearest one.
+
+    Use it at the start of an episode, when the sensor is not on a surface, or
+    after a jump. How the agent senses the surface is up to the environment. The
+    next observation is taken once the sensor is on the surface.
+
+    Attributes:
+        surface_distance: The distance to hold between the sensor and the surface.
+    """
+
+    def __init__(self, agent_id: AgentID, surface_distance: float) -> None:
+        super().__init__(agent_id=agent_id)
+        self.surface_distance = surface_distance
+
+    def act(self, actuator: MoveToSurfaceActuator) -> None:
+        actuator.actuate_move_to_surface(self)
 
 
 class OrientHorizontalActionSampler(Protocol):
@@ -511,46 +540,42 @@ class SetYaw(Action):
         actuator.actuate_set_yaw(self)
 
 
-class SettleOnSurfaceActuator(Protocol):
-    def actuate_settle_on_surface(self, action: SettleOnSurface) -> None: ...
+class SlideAlongSurfaceActuator(Protocol):
+    def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None: ...
 
 
-class SettleOnSurface(Action):
-    """Slide along a surface, then seat the sensor on it.
+class SlideAlongSurface(Action):
+    """Move along a surface, staying on it.
 
-    The agent first moves by `slide_distance` along `slide_direction`. It then
-    places its surface sensor `distance` away from the surface it finds there,
-    looking down the surface normal. If the sensor is not on a surface at that
-    point, the agent seats it on the surface straight ahead, or failing that on
-    the nearest one.
+    The agent moves by `distance` along `direction`. It then places its surface
+    sensor `surface_distance` away from the surface it finds there, looking down
+    the surface normal. If the move carried the sensor off the surface, the agent
+    ends up as it would after `MoveToSurface`.
 
-    How the agent senses the surface and how many internal movements it needs are
-    up to the environment. The next observation is taken once the sensor is seated.
-
-    With no slide this is "get (back) on the surface": use it at the start of an
-    episode, after losing the surface, or to re-seat after a jump.
+    How the agent senses the surface is up to the environment. The next
+    observation is taken once the sensor is back on the surface.
 
     Attributes:
-        distance: The distance to hold between the sensor and the surface.
-        slide_distance: How far to move before seating.
-        slide_direction: Unit vector, in world coordinates, to slide along. It
-            should be tangential to the surface the sensor is currently on.
+        distance: How far to move.
+        direction: Unit vector, in world coordinates, to move along. It should be
+            tangential to the surface the sensor is currently on.
+        surface_distance: The distance to hold between the sensor and the surface.
     """
 
     def __init__(
         self,
         agent_id: AgentID,
         distance: float,
-        slide_distance: float = 0.0,
-        slide_direction: VectorXYZ = (0.0, 0.0, 0.0),
+        direction: VectorXYZ,
+        surface_distance: float,
     ) -> None:
         super().__init__(agent_id=agent_id)
         self.distance = distance
-        self.slide_distance = slide_distance
-        self.slide_direction = slide_direction
+        self.direction = direction
+        self.surface_distance = surface_distance
 
-    def act(self, actuator: SettleOnSurfaceActuator) -> None:
-        actuator.actuate_settle_on_surface(self)
+    def act(self, actuator: SlideAlongSurfaceActuator) -> None:
+        actuator.actuate_slide_along_surface(self)
 
 
 class TurnLeftActionSampler(Protocol):
@@ -659,6 +684,12 @@ class ActionJSONDecoder(JSONDecoder):
                 direction=tuple(obj["direction"]),
             )
 
+        if action == MoveToSurface.action_name():
+            return MoveToSurface(
+                agent_id=obj["agent_id"],
+                surface_distance=obj["surface_distance"],
+            )
+
         if action == OrientHorizontal.action_name():
             return OrientHorizontal(
                 agent_id=obj["agent_id"],
@@ -707,18 +738,18 @@ class ActionJSONDecoder(JSONDecoder):
                 rotation_quat=tuple(obj["rotation_quat"]),
             )
 
-        if action == SettleOnSurface.action_name():
-            return SettleOnSurface(
-                agent_id=obj["agent_id"],
-                distance=obj["distance"],
-                slide_distance=obj["slide_distance"],
-                slide_direction=tuple(obj["slide_direction"]),
-            )
-
         if action == SetYaw.action_name():
             return SetYaw(
                 agent_id=obj["agent_id"],
                 rotation_degrees=obj["rotation_degrees"],
+            )
+
+        if action == SlideAlongSurface.action_name():
+            return SlideAlongSurface(
+                agent_id=obj["agent_id"],
+                distance=obj["distance"],
+                direction=tuple(obj["direction"]),
+                surface_distance=obj["surface_distance"],
             )
 
         if action == TurnLeft.action_name():

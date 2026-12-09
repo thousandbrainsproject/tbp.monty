@@ -28,11 +28,12 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
+    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
-    SettleOnSurface,
+    SlideAlongSurface,
     TurnLeft,
     TurnRight,
 )
@@ -650,9 +651,9 @@ resolutions = st.builds(
 zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
 
 
-class ActuateSettleOnSurfaceTest(TestCase):
+class ActuateMoveToSurfaceTest(TestCase):
     @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_settle(self, finder_class_mock: MagicMock) -> None:
+    def test_calls_move_to_surface(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
             agent_id=AGENT_ID,
@@ -660,19 +661,14 @@ class ActuateSettleOnSurfaceTest(TestCase):
                 DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
             },
         )
-        action = SettleOnSurface(
-            agent_id=AGENT_ID,
-            distance=sentinel.distance,
-            slide_distance=sentinel.slide_distance,
-            slide_direction=sentinel.slide_direction,
+        action = MoveToSurface(
+            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
         )
 
-        agent.actuate_settle_on_surface(action)
+        agent.actuate_move_to_surface(action)
 
-        finder_class_mock.return_value.settle.assert_called_once_with(
-            distance=sentinel.distance,
-            slide_distance=sentinel.slide_distance,
-            slide_direction=sentinel.slide_direction,
+        finder_class_mock.return_value.move_to_surface.assert_called_once_with(
+            sentinel.surface_distance
         )
 
     @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
@@ -694,8 +690,8 @@ class ActuateSettleOnSurfaceTest(TestCase):
             surface_sensor_id=surface_sensor_id,
         )
 
-        agent.actuate_settle_on_surface(
-            SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+        agent.actuate_move_to_surface(
+            MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
         )
 
         finder_class_mock.assert_called_once()
@@ -726,8 +722,8 @@ class ActuateSettleOnSurfaceTest(TestCase):
             half_fov_tan_horizontal * resolution.height / resolution.width
         )
 
-        agent.actuate_settle_on_surface(
-            SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+        agent.actuate_move_to_surface(
+            MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
         )
 
         np.testing.assert_allclose(
@@ -745,8 +741,8 @@ class ActuateSettleOnSurfaceTest(TestCase):
         )
 
         with pytest.raises(ValueError, match="no sensor"):
-            agent.actuate_settle_on_surface(
-                SettleOnSurface(agent_id=AGENT_ID, distance=MagicMock())
+            agent.actuate_move_to_surface(
+                MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
             )
 
     def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
@@ -771,10 +767,97 @@ class ActuateSettleOnSurfaceTest(TestCase):
             "sphere", position=(0.0, 0.0, -0.5), scale=(radius, radius, radius)
         )
 
-        simulator.step([SettleOnSurface(agent_id=AGENT_ID, distance=distance)])
+        simulator.step([MoveToSurface(agent_id=AGENT_ID, surface_distance=distance)])
 
         np.testing.assert_allclose(
             simulator.states[AGENT_ID].position,
             (0.0, 0.0, -0.5 + radius + distance),
+            atol=DEFAULT_TOLERANCE,
+        )
+
+
+class ActuateSlideAlongSurfaceTest(TestCase):
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_move_to_surface(self, finder_class_mock: MagicMock) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+        )
+        action = SlideAlongSurface(
+            agent_id=AGENT_ID,
+            distance=sentinel.distance,
+            direction=sentinel.direction,
+            surface_distance=sentinel.surface_distance,
+        )
+
+        agent.actuate_slide_along_surface(action)
+
+        finder_class_mock.return_value.move_to_surface.assert_called_once_with(
+            sentinel.surface_distance,
+            slide_distance=sentinel.distance,
+            slide_direction=sentinel.direction,
+        )
+
+    def test_raises_value_error_given_agent_without_surface_sensor(self) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+        )
+
+        with pytest.raises(ValueError, match="no sensor"):
+            agent.actuate_slide_along_surface(
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=MagicMock(),
+                    direction=MagicMock(),
+                    surface_distance=MagicMock(),
+                )
+            )
+
+    def test_moves_surface_sensor_along_object_in_simulator(self) -> None:
+        """The agent starts at the origin, seated on a face of a cube below -Z."""
+        half_size = 0.5
+        surface_distance = 0.025
+        slide_distance = 0.1
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={
+                        DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
+                            resolution=DEFAULT_RESOLUTION, zoom=10.0
+                        )
+                    },
+                )
+            ]
+        )
+        self.addCleanup(simulator.close)
+        simulator.add_object(
+            "box",
+            position=(0.0, 0.0, -(surface_distance + half_size)),
+            scale=(half_size, half_size, half_size),
+        )
+
+        simulator.step(
+            [
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=slide_distance,
+                    direction=(1.0, 0.0, 0.0),
+                    surface_distance=surface_distance,
+                )
+            ]
+        )
+
+        np.testing.assert_allclose(
+            simulator.states[AGENT_ID].position,
+            (slide_distance, 0.0, 0.0),
             atol=DEFAULT_TOLERANCE,
         )

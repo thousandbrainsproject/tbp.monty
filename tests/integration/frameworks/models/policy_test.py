@@ -34,11 +34,12 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
+    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
-    SettleOnSurface,
+    SlideAlongSurface,
     TurnLeft,
     TurnRight,
 )
@@ -452,9 +453,9 @@ class AdvancedPolicyTest(unittest.TestCase):
         edges.
 
         The environment seats the sensor back on the object as part of the same
-        `SettleOnSurface` action that moved it off, so every observation after the
-        first settle is on the object and goes to the learning module, while the
-        agent works its way around to the opposite face of the cube.
+        `SlideAlongSurface` action that moved it off, so every observation after
+        the first `MoveToSurface` is on the object and goes to the learning module,
+        while the agent works its way around to the opposite face of the cube.
         """
         exp = instantiate_experiment(self.surf_fixed_action_cfg.experiment)
         with exp:
@@ -473,9 +474,10 @@ class AdvancedPolicyTest(unittest.TestCase):
                 observations, proprioceptive_state = exp.env_interface.step(actions)
                 actions = exp.model.step(ctx, observations, proprioceptive_state)
 
-                assert all(isinstance(action, SettleOnSurface) for action in actions), (
-                    f"Surface policy should only settle on the surface, step: {step}"
-                )
+                assert all(
+                    isinstance(action, (MoveToSurface, SlideAlongSurface))
+                    for action in actions
+                ), f"Surface policy should only move to or along the surface: {step}"
                 if step == 0:
                     # The agent has not acted yet.
                     continue

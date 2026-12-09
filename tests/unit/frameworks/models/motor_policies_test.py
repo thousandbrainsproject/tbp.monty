@@ -31,9 +31,10 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveTangentially,
+    MoveToSurface,
     SetAgentPose,
     SetSensorRotation,
-    SettleOnSurface,
+    SlideAlongSurface,
     TurnLeft,
     TurnRight,
 )
@@ -85,7 +86,7 @@ class SurfacePolicyTest(unittest.TestCase):
     @patch(
         "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
     )
-    def test_returns_settle_on_surface_without_slide_given_object_not_in_view(
+    def test_returns_move_to_surface_given_object_not_in_view(
         self,
         move_tangentially_mock: Mock,
         object_coverage: float,
@@ -112,7 +113,9 @@ class SurfacePolicyTest(unittest.TestCase):
             [dict(action) for action in result.actions],
             [
                 dict(
-                    SettleOnSurface(agent_id=AGENT_ID, distance=DESIRED_OBJECT_DISTANCE)
+                    MoveToSurface(
+                        agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
+                    )
                 )
             ],
         )
@@ -121,7 +124,7 @@ class SurfacePolicyTest(unittest.TestCase):
     @patch(
         "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
     )
-    def test_returns_settle_on_surface_sliding_along_tangential_move_given_object_in_view(  # noqa: E501
+    def test_returns_slide_along_surface_with_tangential_move_given_object_in_view(
         self,
         move_tangentially_mock: Mock,
         object_coverage: float,
@@ -155,11 +158,11 @@ class SurfacePolicyTest(unittest.TestCase):
             [dict(action) for action in result.actions],
             [
                 dict(
-                    SettleOnSurface(
+                    SlideAlongSurface(
                         agent_id=AGENT_ID,
-                        distance=DESIRED_OBJECT_DISTANCE,
-                        slide_distance=sentinel.slide_distance,
-                        slide_direction=sentinel.slide_direction,
+                        distance=sentinel.slide_distance,
+                        direction=sentinel.slide_direction,
+                        surface_distance=DESIRED_OBJECT_DISTANCE,
                     )
                 )
             ],
@@ -169,7 +172,7 @@ class SurfacePolicyTest(unittest.TestCase):
     @patch(
         "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
     )
-    def test_returns_settle_on_surface_without_slide_once_after_successful_jump(
+    def test_returns_move_to_surface_once_after_successful_jump(
         self,
         move_tangentially_mock: Mock,
         object_coverage: float,
@@ -198,7 +201,7 @@ class SurfacePolicyTest(unittest.TestCase):
             percept=percept,
             goal=None,
         )
-        after_settling = policy(
+        after_moving_to_surface = policy(
             ctx=Mock(),
             observations=Mock(),
             state=MotorSystemState(),
@@ -210,19 +213,21 @@ class SurfacePolicyTest(unittest.TestCase):
             [dict(action) for action in after_jump.actions],
             [
                 dict(
-                    SettleOnSurface(agent_id=AGENT_ID, distance=DESIRED_OBJECT_DISTANCE)
+                    MoveToSurface(
+                        agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
+                    )
                 )
             ],
         )
         self.assertEqual(
-            [dict(action) for action in after_settling.actions],
+            [dict(action) for action in after_moving_to_surface.actions],
             [
                 dict(
-                    SettleOnSurface(
+                    SlideAlongSurface(
                         agent_id=AGENT_ID,
-                        distance=DESIRED_OBJECT_DISTANCE,
-                        slide_distance=sentinel.slide_distance,
-                        slide_direction=sentinel.slide_direction,
+                        distance=sentinel.slide_distance,
+                        direction=sentinel.slide_direction,
+                        surface_distance=DESIRED_OBJECT_DISTANCE,
                     )
                 )
             ],
@@ -326,11 +331,14 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
             sender_type="SM",
         )
 
-    def test_appends_to_tangent_locs_and_tangent_norms_if_last_action_is_settle_on_surface(  # noqa: E501
+    def test_appends_to_tangent_locs_and_tangent_norms_if_last_action_is_slide_along_surface(  # noqa: E501
         self,
     ):
-        self.policy.last_surface_policy_action = SettleOnSurface(
-            agent_id=self.agent_id, distance=0.025
+        self.policy.last_surface_policy_action = SlideAlongSurface(
+            agent_id=self.agent_id,
+            distance=0.004,
+            direction=(0.0, 1.0, 0.0),
+            surface_distance=0.025,
         )
 
         with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
@@ -347,12 +355,12 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         self.assertEqual(len(self.policy.tangent_norms), 1)
         np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
 
-    def test_appends_none_to_tangent_norms_if_last_action_is_settle_on_surface_but_no_pose_vectors_in_state(  # noqa: E501
+    def test_appends_none_to_tangent_norms_if_last_action_is_move_to_surface_but_no_pose_vectors_in_state(  # noqa: E501
         self,
     ):
         del self.percept.morphological_features["pose_vectors"]
-        self.policy.last_surface_policy_action = SettleOnSurface(
-            agent_id=self.agent_id, distance=0.025
+        self.policy.last_surface_policy_action = MoveToSurface(
+            agent_id=self.agent_id, surface_distance=0.025
         )
 
         with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
@@ -368,7 +376,7 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         np.testing.assert_array_equal(self.policy.tangent_locs[0], self.location)
         self.assertEqual(self.policy.tangent_norms, [None])
 
-    def test_does_not_append_to_tangent_locs_and_tangent_norms_if_last_action_is_not_settle_on_surface(  # noqa: E501
+    def test_does_not_append_to_tangent_locs_and_tangent_norms_if_last_action_did_not_put_sensor_on_surface(  # noqa: E501
         self,
     ):
         self.policy.last_surface_policy_action = LookUp(
