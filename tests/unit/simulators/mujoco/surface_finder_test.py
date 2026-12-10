@@ -894,7 +894,7 @@ class SurfaceInViewTest(unittest.TestCase):
         self.assertIsNone(surface)
 
 
-class LookAlongTest(unittest.TestCase):
+class AlignForwardAxisTest(unittest.TestCase):
     @given(rotation=unit_quaternion(), new_forward=unit_vectors())
     def test_returns_rotation_looking_along_new_forward(
         self,
@@ -903,7 +903,7 @@ class LookAlongTest(unittest.TestCase):
     ) -> None:
         matrix = Rotation.from_quat(rotation).as_matrix()
 
-        turned = SurfaceFinder._look_along(matrix, new_forward)
+        turned = SurfaceFinder._align_forward_axis(matrix, new_forward)
 
         nptest.assert_allclose(-turned[:, 2], new_forward, atol=POSITION_TOLERANCE)
 
@@ -917,7 +917,7 @@ class LookAlongTest(unittest.TestCase):
         matrix = Rotation.from_quat(rotation).as_matrix()
         cos_forward_turn = -matrix[:, 2] @ new_forward
 
-        turned = SurfaceFinder._look_along(matrix, new_forward)
+        turned = SurfaceFinder._align_forward_axis(matrix, new_forward)
 
         nptest.assert_allclose(
             np.trace(turned @ matrix.T),

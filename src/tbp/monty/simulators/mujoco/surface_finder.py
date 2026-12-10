@@ -125,7 +125,7 @@ class SurfaceFinder:
                 return
 
         point, normal = surface
-        new_rotation_matrix = self._look_along(rotation_matrix, -normal)
+        new_rotation_matrix = self._align_forward_axis(rotation_matrix, -normal)
         new_sensor_position = point + normal * standoff_distance
         new_agent_position = (
             new_sensor_position - new_rotation_matrix @ self._sensor_offset
@@ -252,25 +252,31 @@ class SurfaceFinder:
         return position + ray_directions[target] * distances[target], normals[target]
 
     @staticmethod
-    def _look_along(
+    def _align_forward_axis(
         rotation_matrix: npt.NDArray[np.float64], new_forward: npt.NDArray[np.float64]
     ) -> npt.NDArray[np.float64]:
-        """Turn `rotation_matrix` as little as possible to look along `new_forward`.
+        """Turn an orientation so that its forward (-Z) axis is `new_forward`.
 
-        Looking along a direction means that the -Z axis points in it.
+        The turn is the smallest one that does so: about the axis perpendicular
+        to the old and new forward directions, which adds no roll.
+
+        Args:
+            rotation_matrix: The orientation to turn.
+            new_forward: Unit vector for the forward axis to point along.
 
         Returns:
-            The rotated matrix.
+            The turned orientation, as a rotation matrix.
         """
         forward = -rotation_matrix[:, 2]
-        axis = np.cross(forward, new_forward)
-        sin = np.linalg.norm(axis)
-        cos = float(np.clip(np.dot(forward, new_forward), -1.0, 1.0))
-        if sin < 1e-12:
-            if cos > 0:
+        turn_axis = np.cross(forward, new_forward)
+        sin_turn = np.linalg.norm(turn_axis)
+        cos_turn = float(np.clip(np.dot(forward, new_forward), -1.0, 1.0))
+        if sin_turn < 1e-12:
+            if cos_turn > 0:
+                # Already facing that way.
                 return rotation_matrix
             # Facing the opposite way: turn around about the agent's up axis.
             rotation_vector = rotation_matrix[:, 1] * np.pi
         else:
-            rotation_vector = axis / sin * np.arctan2(sin, cos)
+            rotation_vector = turn_axis / sin_turn * np.arctan2(sin_turn, cos_turn)
         return Rotation.from_rotvec(rotation_vector).as_matrix() @ rotation_matrix
