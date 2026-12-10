@@ -547,11 +547,10 @@ class SurfaceAgent(Agent):
 
         See `SurfaceFinder`.
         """
-        self._surface_finder.touch_surface(
-            action.standoff_distance,
-            slide_distance=action.distance,
-            slide_direction=action.direction,
-        )
+        position = np.array(self._embodiment.position)
+        slide = action.distance * np.array(action.direction)
+        self._embodiment.position = cast("VectorXYZ", tuple(position + slide))
+        self._surface_finder.touch_surface(action.standoff_distance)
 
     def actuate_set_agent_pose(self, action: SetAgentPose) -> None:
         """Directly sets the agent's position and location."""

@@ -505,9 +505,23 @@ class ActuateTouchSurfaceTest(TestCase):
         )
 
 
+MAX_SLIDE_DISTANCE = 0.1
+
+slide_distances = st.floats(min_value=-MAX_SLIDE_DISTANCE, max_value=MAX_SLIDE_DISTANCE)
+
+
 class ActuateSlideAlongSurfaceTest(TestCase):
+    @given(start=position(), distance=slide_distances, direction=position())
     @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
-    def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
+    @patch("tbp.monty.simulators.mujoco.agents.Embodiment")
+    def test_calls_touch_surface_after_moving_agent(
+        self,
+        embodiment_class_mock: MagicMock,
+        finder_class_mock: MagicMock,
+        start: VectorXYZ,
+        distance: float,
+        direction: VectorXYZ,
+    ) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
             agent_id=AGENT_ID,
@@ -516,19 +530,26 @@ class ActuateSlideAlongSurfaceTest(TestCase):
             },
             surface_sensor_id=PATCH_SENSOR_ID,
         )
+        embodiment_mock = embodiment_class_mock.return_value
+        embodiment_mock.position = start
+        touch_surface_mock = finder_class_mock.return_value.touch_surface
+        positions_touched_from = []
+        touch_surface_mock.side_effect = lambda _: positions_touched_from.append(
+            embodiment_mock.position
+        )
         action = SlideAlongSurface(
             agent_id=AGENT_ID,
-            distance=sentinel.distance,
-            direction=sentinel.direction,
+            distance=distance,
+            direction=direction,
             standoff_distance=sentinel.standoff_distance,
         )
 
         agent.actuate_slide_along_surface(action)
 
-        finder_class_mock.return_value.touch_surface.assert_called_once_with(
-            sentinel.standoff_distance,
-            slide_distance=sentinel.distance,
-            slide_direction=sentinel.direction,
+        touch_surface_mock.assert_called_once_with(sentinel.standoff_distance)
+        np.testing.assert_allclose(
+            positions_touched_from,
+            [np.array(start) + distance * np.array(direction)],
         )
 
     def test_moves_surface_sensor_along_object_in_simulator(self) -> None:

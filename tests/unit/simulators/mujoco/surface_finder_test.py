@@ -243,25 +243,18 @@ in view. Stops short of `SEARCH_RANGE`: only the ray aimed at the sphere's centr
 is as short as the gap, and the search rays are a few degrees apart."""
 
 sensor_gaps_beyond_search_range = st.floats(
-    min_value=1.3 * SEARCH_RANGE, max_value=2 * SEARCH_RANGE
+    min_value=1.1 * SEARCH_RANGE, max_value=2 * SEARCH_RANGE
 )
-"""Far enough that no slide in these tests brings the sphere into search range."""
 
 sensor_gaps_inside_sphere = st.floats(min_value=0.001, max_value=MIN_SPHERE_RADIUS)
 """Depths below the surface, down to the centre of the smallest sphere."""
 
-slide_distances = st.floats(min_value=-0.1, max_value=0.1)
-"""Signed; far smaller than `CUBE_HALF_SIZE`, so a slide stays on the cube's face."""
-
-edge_gaps = st.floats(min_value=0.01, max_value=0.1)
-"""How far the sensor starts from the edge of the face it is seated on."""
-
 overshoots = st.floats(min_value=0.001, max_value=0.05)
-"""By how much a slide carries the sensor past an edge."""
+"""How far past the edge of a face the sensor starts."""
 
 
 class TouchSurfaceTest(unittest.TestCase):
-    @given(distance=distances, slide_distance=slide_distances)
+    @given(distance=distances)
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._surface_in_view")
@@ -273,27 +266,22 @@ class TouchSurfaceTest(unittest.TestCase):
         nearest_surface_mock: MagicMock,
         set_pose_mock: MagicMock,  # noqa: ARG002
         distance: float,
-        slide_distance: float,
     ) -> None:
-        """The view is taken from where the slide ends, reaching twice `distance`."""
+        """The view reaches twice `distance`."""
         finder = SurfaceFinder(
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
-        pose_mock.return_value = (np.array([1.0, 2.0, 3.0]), sentinel.rotation)
+        pose_mock.return_value = (sentinel.position, sentinel.rotation)
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
-        finder.touch_surface(
-            distance, slide_distance=slide_distance, slide_direction=(0.0, 1.0, 0.0)
-        )
+        finder.touch_surface(distance)
 
-        surface_in_view_mock.assert_called_once()
-        position, rotation = surface_in_view_mock.call_args.args
-        nptest.assert_allclose(position, (1.0, 2.0 + slide_distance, 3.0))
-        self.assertIs(rotation, sentinel.rotation)
-        self.assertEqual(surface_in_view_mock.call_args.kwargs, {"reach": 2 * distance})
+        surface_in_view_mock.assert_called_once_with(
+            sentinel.position, sentinel.rotation, reach=2 * distance
+        )
 
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
@@ -311,17 +299,15 @@ class TouchSurfaceTest(unittest.TestCase):
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
-        position_sentinel = np.array([1.0, 2.0, 3.0])
-        pose_mock.return_value = (position_sentinel, sentinel.rotation)
+        pose_mock.return_value = (sentinel.position, sentinel.rotation)
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
         finder.touch_surface(MIN_DISTANCE)
 
-        nearest_surface_mock.assert_called_once()
-        position, rotation = nearest_surface_mock.call_args.args
-        nptest.assert_array_equal(position, position_sentinel)
-        self.assertIs(rotation, sentinel.rotation)
+        nearest_surface_mock.assert_called_once_with(
+            sentinel.position, sentinel.rotation
+        )
 
     @given(
         distance=distances,
@@ -634,16 +620,12 @@ class TouchSurfaceTest(unittest.TestCase):
     @given(
         scene=sphere_scenes(sensor_gaps=sensor_gaps_beyond_search_range),
         distance=distances,
-        slide_distance=slide_distances,
-        slide_direction=unit_vectors(),
     )
     @settings(deadline=None)
-    def test_only_slides_given_no_surface_in_search_range(
+    def test_does_not_move_given_no_surface_in_search_range(
         self,
         scene: SphereScene,
         distance: float,
-        slide_distance: float,
-        slide_direction: npt.NDArray[np.float64],
     ) -> None:
         simulator = MuJoCoSimulator(
             agents=[
@@ -666,16 +648,10 @@ class TouchSurfaceTest(unittest.TestCase):
             search_range=SEARCH_RANGE,
         )
 
-        finder.touch_surface(
-            distance,
-            slide_distance=slide_distance,
-            slide_direction=cast("VectorXYZ", tuple(slide_direction)),
-        )
+        finder.touch_surface(distance)
 
         nptest.assert_allclose(
-            embodiment.position,
-            np.array(scene.agent_position) + slide_distance * slide_direction,
-            atol=POSITION_TOLERANCE,
+            embodiment.position, scene.agent_position, atol=POSITION_TOLERANCE
         )
         nptest.assert_allclose(
             Rotation.from_quat(embodiment.rotation).as_matrix(),
@@ -784,18 +760,11 @@ class TouchSurfaceTest(unittest.TestCase):
             forward_axis(embodiment), (0.0, 0.0, -1.0), atol=DIRECTION_TOLERANCE
         )
 
-    @given(
-        distance=distances,
-        slide_distance=slide_distances,
-        slide_angle=angles,
-        roll=angles,
-    )
+    @given(distance=distances, roll=angles)
     @settings(deadline=None)
-    def test_slides_along_flat_surface_keeping_distance_and_orientation(
+    def test_keeps_pose_given_sensor_already_seated_on_flat_surface(
         self,
         distance: float,
-        slide_distance: float,
-        slide_angle: float,
         roll: float,
     ) -> None:
         # The agent starts seated on the top face of a cube, looking down at it.
@@ -823,20 +792,11 @@ class TouchSurfaceTest(unittest.TestCase):
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
-        slide_direction = (np.cos(slide_angle), np.sin(slide_angle), 0.0)
 
-        finder.touch_surface(
-            distance, slide_distance=slide_distance, slide_direction=slide_direction
-        )
+        finder.touch_surface(distance)
 
         nptest.assert_allclose(
-            embodiment.position,
-            (
-                slide_distance * slide_direction[0],
-                slide_distance * slide_direction[1],
-                distance,
-            ),
-            atol=POSITION_TOLERANCE,
+            embodiment.position, (0.0, 0.0, distance), atol=POSITION_TOLERANCE
         )
         nptest.assert_allclose(
             Rotation.from_quat(embodiment.rotation).as_matrix(),
@@ -844,20 +804,16 @@ class TouchSurfaceTest(unittest.TestCase):
             atol=DIRECTION_TOLERANCE,
         )
 
-    @given(
-        distance=distances,
-        edge_gap=edge_gaps,
-        overshoot=overshoots,
-    )
+    @given(distance=distances, overshoot=overshoots)
     @settings(deadline=None)
-    def test_seats_sensor_back_on_object_given_slide_past_its_edge(
+    def test_seats_sensor_back_on_object_given_sensor_past_its_edge(
         self,
         distance: float,
-        edge_gap: float,
         overshoot: float,
     ) -> None:
-        # The agent starts seated on the top face of a cube, looking down at it,
-        # `edge_gap` short of the edge the face shares with the cube's +X face.
+        # The agent starts level with a sensor seated on the top face of a cube,
+        # looking down, but `overshoot` beyond the edge the face shares with the
+        # cube's +X face.
         simulator = MuJoCoSimulator(
             agents=[
                 partial(
@@ -865,7 +821,7 @@ class TouchSurfaceTest(unittest.TestCase):
                     agent_id=AGENT_ID,
                     sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
                     surface_sensor_id=SENSOR_ID,
-                    position=(CUBE_HALF_SIZE - edge_gap, 0.0, distance),
+                    position=(CUBE_HALF_SIZE + overshoot, 0.0, distance),
                 )
             ]
         )
@@ -879,11 +835,7 @@ class TouchSurfaceTest(unittest.TestCase):
             half_fov_tan=HALF_FOV_TAN,
         )
 
-        finder.touch_surface(
-            distance,
-            slide_distance=edge_gap + overshoot,
-            slide_direction=(1.0, 0.0, 0.0),
-        )
+        finder.touch_surface(distance)
 
         nptest.assert_allclose(
             surface_distance_ahead(simulator, embodiment),
