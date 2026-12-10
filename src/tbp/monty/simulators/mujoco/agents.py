@@ -535,16 +535,6 @@ class SurfaceAgent(Agent):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(id={self.id})"
 
-    def actuate_move_forward(self, action: MoveForward) -> None:
-        """Moves the agent along its Z axis.
-
-        If a negative distance is supplied, the agent will instead move backwards
-        towards the positive-Z direction.
-        """
-        # The "forward" direction is in the negative-Z direction, so we need to
-        # negate the distance we've been given.
-        self._embodiment.move_along_local_axis(-action.distance, axis=Axis.Z)
-
     def actuate_touch_surface(self, action: TouchSurface) -> None:
         """Seats the surface sensor on a surface.
 
