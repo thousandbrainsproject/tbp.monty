@@ -271,7 +271,7 @@ class AdvancedPolicyTest(unittest.TestCase):
         can move a surface agent to touch the object before beginning the experiment.
 
         In this basic version, the object is a bit too far away, and so the agent
-        moves forward
+        is moved up to its surface
         """
         agent_id = self.surf_poor_initial_view_cfg.experiment.config.monty_config[
             "motor_system_config"

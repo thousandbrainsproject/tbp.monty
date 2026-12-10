@@ -326,11 +326,10 @@ class GraphGoalGenerator(GoalGenerator):
         collision with another object), it moves back to the original position.
 
         Note that there can still be some difference even when a Goal fails, as the
-        feature-change-SM and motor-only steps can result in the agent moving after it
-        has returned to its original position. Furthermore, there may not always be a
-        difference if the agent did "succeed", if the Goal it wanted to achieve
-        happened to be very close to its original position. Thus this is an
-        approximate method.
+        feature-change-SM can result in the agent moving after it has returned to its
+        original position. Furthermore, there may not always be a difference if the
+        agent did "succeed", if the Goal it wanted to achieve happened to be very
+        close to its original position. Thus this is an approximate method.
 
         TODO M: Implement also using the target Goal and internal model to predict a
         specific percept, and then compare to that to determine not just whether

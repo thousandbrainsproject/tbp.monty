@@ -1084,7 +1084,7 @@ class SurfacePolicy(InformedPolicy):
             alpha: to what degree should the direction of each slide be the
                 same as the last step or totally random? 0~same as before, 1~random walk
             desired_object_distance: Distance to maintain from the surface; used for
-                touch_object, move-forward, and jumping to a goal.
+                touching the surface, sliding along it, and jumping to a goal.
             slide_distance: How far to slide along the surface in one step. The
                 slide is shortened near the edge of the object.
             **kwargs: ?
@@ -1317,8 +1317,8 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
     predominantly in the z-direction (relative to the agent); in that case, the
     PC-defined heading is ignored on that step, and a standard, momentum-based step is
     taken; such z-defined PC directions tend to occur on e.g. the rim of cups and
-    are presumably due to issues with the agents re-orientation steps vs. noisiness
-    of the PCs defined by the surface
+    are presumably due to issues with how the agent is oriented to the surface vs.
+    noisiness of the PCs defined by the surface
 
     TODO update this method to accept more general notions of directions-of-variance
     (rather than strictly principal curvature), such that it can be applied in more
@@ -1406,10 +1406,8 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         # along a particular principle curvature, for e.g. moving average
 
         # == Variables to help us avoid revisiting previously observed locations ==
-        self.tangent_locs = []  # Receive visited locations from sensor module,
-        # specifically those associated with prev. tangential movements; helps us avoid
-        # revisiting old locations; note we thus ignore locations associated with
-        # the surface-agent-policy's re-orientation movements
+        self.tangent_locs = []  # Receive visited locations from sensor module;
+        # helps us avoid revisiting old locations
         self.tangent_norms = []  # As for tangent_locs; helpful for distinguishing
         # locations as being on different surfaces
 
@@ -1503,7 +1501,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
     ) -> VectorXYZ:
         """Set the direction of action to be a direction 0 - 2pi.
 
-        This controls the move_tangential action
+        This controls the direction of the SlideAlongSurface action
             - start at 0 (go up in the reference frame of the agent, i.e. based on
             where it is facing), with the actual orientation determined via either
             principal curvature, or a random step weighted by momentum
