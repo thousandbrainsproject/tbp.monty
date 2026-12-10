@@ -12,7 +12,7 @@ import unittest
 from dataclasses import dataclass
 from functools import partial
 from typing import cast
-from unittest.mock import MagicMock, patch, sentinel
+from unittest.mock import MagicMock, patch
 
 import mujoco
 import numpy as np
@@ -24,7 +24,12 @@ from hypothesis import strategies as st
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
-from tbp.monty.math import ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
+from tbp.monty.math import (
+    IDENTITY_QUATERNION,
+    ZERO_VECTOR,
+    QuaternionWXYZ,
+    VectorXYZ,
+)
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
 from tbp.monty.simulators.mujoco.agents import Embodiment, SurfaceAgent
 from tbp.monty.simulators.mujoco.surface_finder import (
@@ -254,60 +259,68 @@ overshoots = st.floats(min_value=0.001, max_value=0.05)
 
 
 class TouchSurfaceTest(unittest.TestCase):
-    @given(distance=distances)
-    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
+    @given(
+        distance=distances,
+        agent_rotation=unit_quaternion(),
+        sensor_offset=sensor_offsets,
+    )
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._surface_in_view")
-    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._pose")
     def test_calls_surface_in_view(
         self,
-        pose_mock: MagicMock,
         surface_in_view_mock: MagicMock,
         nearest_surface_mock: MagicMock,
-        set_pose_mock: MagicMock,  # noqa: ARG002
         distance: float,
+        agent_rotation: QuaternionWXYZ,
+        sensor_offset: VectorXYZ,
     ) -> None:
-        """The view reaches twice `distance`."""
+        """The view is the sensor's, and reaches twice `distance`."""
+        embodiment_mock = MagicMock()
+        embodiment_mock.position = (1.0, 2.0, 3.0)
+        embodiment_mock.rotation = agent_rotation
         finder = SurfaceFinder(
-            embodiment=MagicMock(),
-            sensor_offset=ZERO_VECTOR,
+            embodiment=embodiment_mock,
+            sensor_offset=sensor_offset,
             half_fov_tan=HALF_FOV_TAN,
         )
-        pose_mock.return_value = (sentinel.position, sentinel.rotation)
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
         finder.touch_surface(distance)
 
-        surface_in_view_mock.assert_called_once_with(
-            sentinel.position, sentinel.rotation, reach=2 * distance
+        surface_in_view_mock.assert_called_once()
+        position, rotation = surface_in_view_mock.call_args.args
+        nptest.assert_allclose(
+            position, sensor_position(embodiment_mock, sensor_offset)
         )
+        nptest.assert_allclose(rotation, Rotation.from_quat(agent_rotation).as_matrix())
+        self.assertEqual(surface_in_view_mock.call_args.kwargs, {"reach": 2 * distance})
 
-    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
     @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._surface_in_view")
-    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._pose")
     def test_calls_nearest_surface(
         self,
-        pose_mock: MagicMock,
         surface_in_view_mock: MagicMock,
         nearest_surface_mock: MagicMock,
-        set_pose_mock: MagicMock,  # noqa: ARG002
     ) -> None:
+        position_sentinel = (1.0, 2.0, 3.0)
+        embodiment_mock = MagicMock()
+        embodiment_mock.position = position_sentinel
+        embodiment_mock.rotation = IDENTITY_QUATERNION
         finder = SurfaceFinder(
-            embodiment=MagicMock(),
+            embodiment=embodiment_mock,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
         )
-        pose_mock.return_value = (sentinel.position, sentinel.rotation)
         surface_in_view_mock.return_value = None
         nearest_surface_mock.return_value = None
 
         finder.touch_surface(MIN_DISTANCE)
 
-        nearest_surface_mock.assert_called_once_with(
-            sentinel.position, sentinel.rotation
-        )
+        nearest_surface_mock.assert_called_once()
+        position, rotation = nearest_surface_mock.call_args.args
+        nptest.assert_array_equal(position, position_sentinel)
+        nptest.assert_array_equal(rotation, np.eye(3))
 
     @given(
         distance=distances,

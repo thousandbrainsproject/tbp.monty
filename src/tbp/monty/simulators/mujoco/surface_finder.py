@@ -109,33 +109,31 @@ class SurfaceFinder:
             standoff_distance: The distance to hold between the sensor and the
                 surface.
         """
-        position, mat = self._pose()
+        rotation_matrix = Rotation.from_quat(self._embodiment.rotation).as_matrix()
+        agent_position = np.array(self._embodiment.position, dtype=np.float64)
+        sensor_position = agent_position + rotation_matrix @ self._sensor_offset
 
-        surface = self._surface_in_view(position, mat, reach=2 * standoff_distance)
+        surface = self._surface_in_view(
+            sensor_position, rotation_matrix, reach=2 * standoff_distance
+        )
         if surface is None:
-            surface = self._nearest_surface(position, mat)
-        if surface is None:
-            logger.debug("No surface within %s of the sensor", self._search_range)
-            return
+            surface = self._nearest_surface(sensor_position, rotation_matrix)
+            if surface is None:
+                logger.debug("No surface within %s of the sensor", self._search_range)
+                return
 
         point, normal = surface
-        self._set_pose(
-            point + normal * standoff_distance, self._look_along(mat, -normal)
+        new_rotation_matrix = self._look_along(rotation_matrix, -normal)
+        new_sensor_position = point + normal * standoff_distance
+        new_agent_position = (
+            new_sensor_position - new_rotation_matrix @ self._sensor_offset
         )
-
-    def _pose(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-        """Return the sensor position and the agent's rotation matrix."""
-        mat = Rotation.from_quat(self._embodiment.rotation).as_matrix()
-        position = np.array(self._embodiment.position, dtype=np.float64)
-        return position + mat @ self._sensor_offset, mat
-
-    def _set_pose(
-        self, sensor_position: npt.NDArray[np.float64], mat: npt.NDArray[np.float64]
-    ) -> None:
-        position = sensor_position - mat @ self._sensor_offset
         self._embodiment.set_pose(
-            cast("VectorXYZ", tuple(position)),
-            cast("QuaternionWXYZ", tuple(Rotation.from_matrix(mat).as_quat())),
+            cast("VectorXYZ", tuple(new_agent_position)),
+            cast(
+                "QuaternionWXYZ",
+                tuple(Rotation.from_matrix(new_rotation_matrix).as_quat()),
+            ),
         )
 
     def _cast(
@@ -188,7 +186,7 @@ class SurfaceFinder:
     def _surface_in_view(
         self,
         position: npt.NDArray[np.float64],
-        mat: npt.NDArray[np.float64],
+        rotation_matrix: npt.NDArray[np.float64],
         reach: float,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] | None:
         """Find the surface the sensor sees from `position`.
@@ -199,7 +197,11 @@ class SurfaceFinder:
             sensor is looking, or the nearest point in view if that is off the
             surface. The normal is the mean over the field of view.
         """
-        right, up, forward = mat[:, 0], mat[:, 1], -mat[:, 2]
+        right, up, forward = (
+            rotation_matrix[:, 0],
+            rotation_matrix[:, 1],
+            -rotation_matrix[:, 2],
+        )
         directions = forward + self._view[:, :1] * right + self._view[:, 1:] * up
         directions /= np.linalg.norm(directions, axis=1, keepdims=True)
         distances, normals, visible = self._cast(position, directions, reach)
@@ -219,7 +221,9 @@ class SurfaceFinder:
         return position + directions[target] * distances[target], normal / length
 
     def _nearest_surface(
-        self, position: npt.NDArray[np.float64], mat: npt.NDArray[np.float64]
+        self,
+        position: npt.NDArray[np.float64],
+        rotation_matrix: npt.NDArray[np.float64],
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] | None:
         """Find a surface that is not in view.
 
@@ -230,7 +234,7 @@ class SurfaceFinder:
             in any direction. The latter may be the inside of an object that the
             sensor has ended up in, which seating on then leaves.
         """
-        directions = np.vstack([-mat[:, 2][None, :], _SEARCH_DIRECTIONS])
+        directions = np.vstack([-rotation_matrix[:, 2][None, :], _SEARCH_DIRECTIONS])
         distances, normals, visible = self._cast(
             position, directions, self._search_range
         )
@@ -241,22 +245,24 @@ class SurfaceFinder:
 
     @staticmethod
     def _look_along(
-        mat: npt.NDArray[np.float64], new_forward: npt.NDArray[np.float64]
+        rotation_matrix: npt.NDArray[np.float64], new_forward: npt.NDArray[np.float64]
     ) -> npt.NDArray[np.float64]:
-        """Rotate `mat` as little as possible so that its -Z axis is `new_forward`.
+        """Turn `rotation_matrix` as little as possible to look along `new_forward`.
+
+        Looking along a direction means that the -Z axis points in it.
 
         Returns:
             The rotated matrix.
         """
-        forward = -mat[:, 2]
+        forward = -rotation_matrix[:, 2]
         axis = np.cross(forward, new_forward)
         sin = np.linalg.norm(axis)
         cos = float(np.clip(np.dot(forward, new_forward), -1.0, 1.0))
         if sin < 1e-12:
             if cos > 0:
-                return mat
+                return rotation_matrix
             # Facing the opposite way: turn around about the agent's up axis.
-            rotvec = mat[:, 1] * np.pi
+            rotation_vector = rotation_matrix[:, 1] * np.pi
         else:
-            rotvec = axis / sin * np.arctan2(sin, cos)
-        return Rotation.from_rotvec(rotvec).as_matrix() @ mat
+            rotation_vector = axis / sin * np.arctan2(sin, cos)
+        return Rotation.from_rotvec(rotation_vector).as_matrix() @ rotation_matrix
