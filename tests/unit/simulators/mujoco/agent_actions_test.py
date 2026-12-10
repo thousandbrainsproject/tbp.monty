@@ -28,12 +28,12 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
-    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -651,9 +651,9 @@ resolutions = st.builds(
 zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
 
 
-class ActuateMoveToSurfaceTest(TestCase):
+class ActuateTouchSurfaceTest(TestCase):
     @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_move_to_surface(self, finder_class_mock: MagicMock) -> None:
+    def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
             agent_id=AGENT_ID,
@@ -661,13 +661,13 @@ class ActuateMoveToSurfaceTest(TestCase):
                 DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
             },
         )
-        action = MoveToSurface(
+        action = TouchSurface(
             agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
         )
 
-        agent.actuate_move_to_surface(action)
+        agent.actuate_touch_surface(action)
 
-        finder_class_mock.return_value.move_to_surface.assert_called_once_with(
+        finder_class_mock.return_value.touch_surface.assert_called_once_with(
             sentinel.surface_distance
         )
 
@@ -690,8 +690,8 @@ class ActuateMoveToSurfaceTest(TestCase):
             surface_sensor_id=surface_sensor_id,
         )
 
-        agent.actuate_move_to_surface(
-            MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
+        agent.actuate_touch_surface(
+            TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
         )
 
         finder_class_mock.assert_called_once()
@@ -722,8 +722,8 @@ class ActuateMoveToSurfaceTest(TestCase):
             half_fov_tan_horizontal * resolution.height / resolution.width
         )
 
-        agent.actuate_move_to_surface(
-            MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
+        agent.actuate_touch_surface(
+            TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
         )
 
         np.testing.assert_allclose(
@@ -741,8 +741,8 @@ class ActuateMoveToSurfaceTest(TestCase):
         )
 
         with pytest.raises(ValueError, match="no sensor"):
-            agent.actuate_move_to_surface(
-                MoveToSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
+            agent.actuate_touch_surface(
+                TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
             )
 
     def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
@@ -767,7 +767,7 @@ class ActuateMoveToSurfaceTest(TestCase):
             "sphere", position=(0.0, 0.0, -0.5), scale=(radius, radius, radius)
         )
 
-        simulator.step([MoveToSurface(agent_id=AGENT_ID, surface_distance=distance)])
+        simulator.step([TouchSurface(agent_id=AGENT_ID, surface_distance=distance)])
 
         np.testing.assert_allclose(
             simulator.states[AGENT_ID].position,
@@ -778,7 +778,7 @@ class ActuateMoveToSurfaceTest(TestCase):
 
 class ActuateSlideAlongSurfaceTest(TestCase):
     @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_move_to_surface(self, finder_class_mock: MagicMock) -> None:
+    def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
             agent_id=AGENT_ID,
@@ -795,7 +795,7 @@ class ActuateSlideAlongSurfaceTest(TestCase):
 
         agent.actuate_slide_along_surface(action)
 
-        finder_class_mock.return_value.move_to_surface.assert_called_once_with(
+        finder_class_mock.return_value.touch_surface.assert_called_once_with(
             sentinel.surface_distance,
             slide_distance=sentinel.distance,
             slide_direction=sentinel.direction,

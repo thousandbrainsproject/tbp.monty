@@ -6,9 +6,9 @@
 # Use of this source code is governed by the MIT
 # license that can be found in the LICENSE file or at
 # https://opensource.org/licenses/MIT.
-"""Works out where a surface agent ends up when told to get on a surface.
+"""Works out where a surface agent ends up when told to touch a surface.
 
-This is simulator-side code: Monty only issues ``MoveToSurface`` and
+This is simulator-side code: Monty only issues ``TouchSurface`` and
 ``SlideAlongSurface`` actions, and the MuJoCo surface agent uses this module to
 carry them out. Monty decides where to go along the surface; this finds the pose
 that puts the sensor at a fixed distance from the surface, looking down the
@@ -96,7 +96,7 @@ class RayCastSurfaceFinder:
             [(u * half_fov_tan[0], v * half_fov_tan[1]) for v in grid for u in grid]
         )
 
-    def move_to_surface(
+    def touch_surface(
         self,
         surface_distance: float,
         slide_distance: float = 0.0,

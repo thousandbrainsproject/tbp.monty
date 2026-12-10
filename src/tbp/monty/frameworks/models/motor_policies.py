@@ -36,10 +36,10 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
-    MoveToSurface,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -1115,7 +1115,7 @@ class SurfacePolicy(InformedPolicy):
         # The last surface-following action we asked the environment for.
         self.last_surface_policy_action = None
         # Whether to put the sensor on the surface where it is before moving on.
-        self._move_to_surface_next = False
+        self._touch_surface_next = False
 
     def reset(self) -> None:
         super().reset()
@@ -1132,7 +1132,7 @@ class SurfacePolicy(InformedPolicy):
         """Return a motor policy result containing the next actions to take.
 
         Unless a goal-driven jump is in progress, the result is a single action:
-        `SlideAlongSurface` to move along the surface, or `MoveToSurface` when the
+        `SlideAlongSurface` to move along the surface, or `TouchSurface` when the
         sensor has to get on the surface first. We choose where to move; how the
         sensor is put on the surface is left to the environment. The next
         observation is taken once the sensor is on the surface.
@@ -1157,17 +1157,17 @@ class SurfacePolicy(InformedPolicy):
                 return result
 
         if (
-            self._move_to_surface_next
+            self._touch_surface_next
             or percept.get_feature_by_name("object_coverage") < 0.1
         ):
             # Either we have just jumped somewhere, or we cannot see the object
             # (as at the start of an episode): get (back) on the surface first.
             logger.debug(
-                "Moving to the surface; object coverage is "
+                "Touching the surface; object coverage is "
                 + str(percept.get_feature_by_name("object_coverage"))
             )
-            self._move_to_surface_next = False
-            action: MoveToSurface | SlideAlongSurface = MoveToSurface(
+            self._touch_surface_next = False
+            action: TouchSurface | SlideAlongSurface = TouchSurface(
                 agent_id=self.agent_id, surface_distance=self.desired_object_distance
             )
         else:
@@ -1284,7 +1284,7 @@ class SurfacePolicy(InformedPolicy):
         ask of the environment is to seat it properly, without moving along the
         surface.
         """
-        self._move_to_surface_next = True
+        self._touch_surface_next = True
 
         # TODO clean up where this is performed, and make variable names more
         #   general
@@ -1449,7 +1449,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
             A MotorPolicyResult that contains the actions to take.
         """
         if isinstance(
-            self.last_surface_policy_action, (MoveToSurface, SlideAlongSurface)
+            self.last_surface_policy_action, (TouchSurface, SlideAlongSurface)
         ):
             # The sensor has been seated on the surface since we last chose where
             # to go, so this is a location we visited by moving along the surface.

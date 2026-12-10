@@ -30,10 +30,10 @@ from tbp.monty.frameworks.actions.actions import (
     ActionJSONEncoder,
     LookDown,
     LookUp,
-    MoveToSurface,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -93,7 +93,7 @@ class SurfacePolicyTest(unittest.TestCase):
     @patch(
         "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
-    def test_returns_move_to_surface_given_object_not_in_view(
+    def test_returns_touch_surface_given_object_not_in_view(
         self,
         slide_along_surface_mock: Mock,
         object_coverage: float,
@@ -120,7 +120,7 @@ class SurfacePolicyTest(unittest.TestCase):
             [dict(action) for action in result.actions],
             [
                 dict(
-                    MoveToSurface(
+                    TouchSurface(
                         agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
                     )
                 )
@@ -163,7 +163,7 @@ class SurfacePolicyTest(unittest.TestCase):
     @patch(
         "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
-    def test_returns_move_to_surface_once_after_successful_jump(
+    def test_returns_touch_surface_once_after_successful_jump(
         self,
         slide_along_surface_mock: Mock,
         object_coverage: float,
@@ -200,7 +200,7 @@ class SurfacePolicyTest(unittest.TestCase):
             [dict(action) for action in after_jump.actions],
             [
                 dict(
-                    MoveToSurface(
+                    TouchSurface(
                         agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
                     )
                 )
@@ -473,11 +473,11 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         self.assertEqual(len(self.policy.tangent_norms), 1)
         np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
 
-    def test_appends_none_to_tangent_norms_if_last_action_is_move_to_surface_but_no_pose_vectors_in_state(  # noqa: E501
+    def test_appends_none_to_tangent_norms_if_last_action_is_touch_surface_but_no_pose_vectors_in_state(  # noqa: E501
         self,
     ):
         del self.percept.morphological_features["pose_vectors"]
-        self.policy.last_surface_policy_action = MoveToSurface(
+        self.policy.last_surface_policy_action = TouchSurface(
             agent_id=self.agent_id, surface_distance=0.025
         )
 

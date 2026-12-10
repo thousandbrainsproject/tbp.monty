@@ -22,12 +22,12 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
-    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -507,7 +507,7 @@ class SurfaceAgent(Agent):
             sensor_configs: The agent's sensors.
             position: Initial position.
             rotation: Initial rotation.
-            surface_sensor_id: The sensor that `MoveToSurface` and
+            surface_sensor_id: The sensor that `TouchSurface` and
                 `SlideAlongSurface` put on the surface.
         """
         self._embodiment = Embodiment(
@@ -605,19 +605,19 @@ class SurfaceAgent(Agent):
             np.array(self._embodiment.position) + direction * action.distance
         )
 
-    def actuate_move_to_surface(self, action: MoveToSurface) -> None:
+    def actuate_touch_surface(self, action: TouchSurface) -> None:
         """Seats the surface sensor on a surface.
 
         See `RayCastSurfaceFinder`.
         """
-        self._require_surface_finder().move_to_surface(action.surface_distance)
+        self._require_surface_finder().touch_surface(action.surface_distance)
 
     def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
         """Moves along the surface, then seats the surface sensor on it.
 
         See `RayCastSurfaceFinder`.
         """
-        self._require_surface_finder().move_to_surface(
+        self._require_surface_finder().touch_surface(
             action.surface_distance,
             slide_distance=action.distance,
             slide_direction=action.direction,

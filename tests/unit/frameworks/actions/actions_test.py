@@ -22,7 +22,6 @@ from tbp.monty.frameworks.actions.actions import (
     LookUp,
     MoveForward,
     MoveTangentially,
-    MoveToSurface,
     OrientHorizontal,
     OrientVertical,
     SetAgentPitch,
@@ -32,6 +31,7 @@ from tbp.monty.frameworks.actions.actions import (
     SetSensorRotation,
     SetYaw,
     SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -236,42 +236,6 @@ class MoveTangentiallyTest(unittest.TestCase):
         self.assertEqual(d["agent_id"], AGENT_ID)
         self.assertEqual(d["distance"], 1)
         self.assertEqual(d["direction"], (1, 2, 3))
-
-
-class MoveToSurfaceTest(unittest.TestCase):
-    def test_delegates_to_actuate_move_to_surface(self) -> None:
-        action = MoveToSurface(
-            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
-        )
-        actuator_mock = Mock()
-
-        action.act(actuator_mock)
-
-        actuator_mock.actuate_move_to_surface.assert_called_once_with(action)
-
-    def test_dict(self) -> None:
-        action = MoveToSurface(
-            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
-        )
-
-        d = dict(action)
-
-        self.assertDictEqual(
-            d,
-            {
-                "action": "move_to_surface",
-                "agent_id": AGENT_ID,
-                "surface_distance": sentinel.surface_distance,
-            },
-        )
-
-    def test_json_serialization(self) -> None:
-        action = MoveToSurface(agent_id=AGENT_ID, surface_distance=0.5)
-
-        s = json.dumps(action, cls=ActionJSONEncoder)
-        decoded = cast("MoveToSurface", json.loads(s, cls=ActionJSONDecoder))
-
-        self.assertDictEqual(dict(decoded), dict(action))
 
 
 class OrientHorizontalTest(unittest.TestCase):
@@ -692,6 +656,42 @@ class SlideAlongSurfaceTest(unittest.TestCase):
 
         s = json.dumps(action, cls=ActionJSONEncoder)
         decoded = cast("SlideAlongSurface", json.loads(s, cls=ActionJSONDecoder))
+
+        self.assertDictEqual(dict(decoded), dict(action))
+
+
+class TouchSurfaceTest(unittest.TestCase):
+    def test_delegates_to_actuate_touch_surface(self) -> None:
+        action = TouchSurface(
+            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
+        )
+        actuator_mock = Mock()
+
+        action.act(actuator_mock)
+
+        actuator_mock.actuate_touch_surface.assert_called_once_with(action)
+
+    def test_dict(self) -> None:
+        action = TouchSurface(
+            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
+        )
+
+        d = dict(action)
+
+        self.assertDictEqual(
+            d,
+            {
+                "action": "touch_surface",
+                "agent_id": AGENT_ID,
+                "surface_distance": sentinel.surface_distance,
+            },
+        )
+
+    def test_json_serialization(self) -> None:
+        action = TouchSurface(agent_id=AGENT_ID, surface_distance=0.5)
+
+        s = json.dumps(action, cls=ActionJSONEncoder)
+        decoded = cast("TouchSurface", json.loads(s, cls=ActionJSONDecoder))
 
         self.assertDictEqual(dict(decoded), dict(action))
 
