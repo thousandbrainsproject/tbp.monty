@@ -400,7 +400,7 @@ class SlideAlongSurface(Action):
     """Move along a surface, staying on it.
 
     The agent moves by `distance` along `direction`. It then places its surface
-    sensor `surface_distance` away from the surface it finds there, looking down
+    sensor `standoff_distance` away from the surface it finds there, looking down
     the surface normal. If the move carried the sensor off the surface, the agent
     ends up as it would after `TouchSurface`.
 
@@ -411,7 +411,7 @@ class SlideAlongSurface(Action):
         distance: How far to move.
         direction: Unit vector, in world coordinates, to move along. It should be
             tangential to the surface the sensor is currently on.
-        surface_distance: The distance to hold between the sensor and the surface.
+        standoff_distance: The distance to hold between the sensor and the surface.
     """
 
     def __init__(
@@ -419,12 +419,12 @@ class SlideAlongSurface(Action):
         agent_id: AgentID,
         distance: float,
         direction: VectorXYZ,
-        surface_distance: float,
+        standoff_distance: float,
     ) -> None:
         super().__init__(agent_id=agent_id)
         self.distance = distance
         self.direction = direction
-        self.surface_distance = surface_distance
+        self.standoff_distance = standoff_distance
 
     def act(self, actuator: SlideAlongSurfaceActuator) -> None:
         actuator.actuate_slide_along_surface(self)
@@ -437,7 +437,7 @@ class TouchSurfaceActuator(Protocol):
 class TouchSurface(Action):
     """Touch a surface.
 
-    The agent places its surface sensor `surface_distance` away from a surface,
+    The agent places its surface sensor `standoff_distance` away from a surface,
     looking down the surface normal: the surface the sensor is already on, or
     else the one straight ahead, or failing that the nearest one.
 
@@ -446,12 +446,12 @@ class TouchSurface(Action):
     next observation is taken once the sensor is on the surface.
 
     Attributes:
-        surface_distance: The distance to hold between the sensor and the surface.
+        standoff_distance: The distance to hold between the sensor and the surface.
     """
 
-    def __init__(self, agent_id: AgentID, surface_distance: float) -> None:
+    def __init__(self, agent_id: AgentID, standoff_distance: float) -> None:
         super().__init__(agent_id=agent_id)
-        self.surface_distance = surface_distance
+        self.standoff_distance = standoff_distance
 
     def act(self, actuator: TouchSurfaceActuator) -> None:
         actuator.actuate_touch_surface(self)
@@ -599,13 +599,13 @@ class ActionJSONDecoder(JSONDecoder):
                 agent_id=obj["agent_id"],
                 distance=obj["distance"],
                 direction=tuple(obj["direction"]),
-                surface_distance=obj["surface_distance"],
+                standoff_distance=obj["standoff_distance"],
             )
 
         if action == TouchSurface.action_name():
             return TouchSurface(
                 agent_id=obj["agent_id"],
-                surface_distance=obj["surface_distance"],
+                standoff_distance=obj["standoff_distance"],
             )
 
         if action == TurnLeft.action_name():

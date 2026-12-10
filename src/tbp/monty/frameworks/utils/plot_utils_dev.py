@@ -133,7 +133,7 @@ def get_action_name(
 
     e.g.:
 
-        "slide_along_surface - distance:13,direction:[1, 2, 3],surface_distance:4"
+        "slide_along_surface - distance:13,direction:[1, 2, 3],standoff_distance:4"
 
     Args:
         action_stats: Action statistics.

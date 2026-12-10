@@ -121,7 +121,7 @@ class SurfacePolicyTest(unittest.TestCase):
             [
                 dict(
                     TouchSurface(
-                        agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
+                        agent_id=AGENT_ID, standoff_distance=DESIRED_OBJECT_DISTANCE
                     )
                 )
             ],
@@ -201,7 +201,7 @@ class SurfacePolicyTest(unittest.TestCase):
             [
                 dict(
                     TouchSurface(
-                        agent_id=AGENT_ID, surface_distance=DESIRED_OBJECT_DISTANCE
+                        agent_id=AGENT_ID, standoff_distance=DESIRED_OBJECT_DISTANCE
                     )
                 )
             ],
@@ -324,7 +324,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
                     agent_id=AGENT_ID,
                     distance=slide_distance,
                     direction=sentinel.direction,
-                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                    standoff_distance=DESIRED_OBJECT_DISTANCE,
                 )
             ),
         )
@@ -366,7 +366,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
                     agent_id=AGENT_ID,
                     distance=slide_distance / 4,
                     direction=sentinel.direction,
-                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                    standoff_distance=DESIRED_OBJECT_DISTANCE,
                 )
             ),
         )
@@ -408,7 +408,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
                     agent_id=AGENT_ID,
                     distance=slide_distance / (4 / object_coverage),
                     direction=sentinel.direction,
-                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                    standoff_distance=DESIRED_OBJECT_DISTANCE,
                 )
             ),
         )
@@ -456,7 +456,7 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
             agent_id=self.agent_id,
             distance=0.004,
             direction=(0.0, 1.0, 0.0),
-            surface_distance=0.025,
+            standoff_distance=0.025,
         )
 
         with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
@@ -478,7 +478,7 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
     ):
         del self.percept.morphological_features["pose_vectors"]
         self.policy.last_surface_policy_action = TouchSurface(
-            agent_id=self.agent_id, surface_distance=0.025
+            agent_id=self.agent_id, standoff_distance=0.025
         )
 
         with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):

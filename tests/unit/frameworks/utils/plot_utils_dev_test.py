@@ -49,7 +49,7 @@ class GetActionNameTest(unittest.TestCase):
                 agent_id=AgentID("agent_id_0"),
                 distance=13,
                 direction=(1, 2, 3),
-                surface_distance=4,
+                standoff_distance=4,
             )
         ]
         name = get_action_name(
@@ -60,5 +60,5 @@ class GetActionNameTest(unittest.TestCase):
         )
         self.assertEqual(
             name,
-            "slide_along_surface - distance:13,direction:(1, 2, 3),surface_distance:4",
+            "slide_along_surface - distance:13,direction:(1, 2, 3),standoff_distance:4",
         )

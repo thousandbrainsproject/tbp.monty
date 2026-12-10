@@ -98,20 +98,20 @@ class SurfaceFinder:
 
     def touch_surface(
         self,
-        surface_distance: float,
+        standoff_distance: float,
         slide_distance: float = 0.0,
         slide_direction: VectorXYZ = (0.0, 0.0, 0.0),
     ) -> None:
-        """Slide, then seat the sensor `surface_distance` away from the surface.
+        """Slide, then seat the sensor `standoff_distance` away from the surface.
 
         The sensor is seated on the surface in its view. If there is none within
-        twice `surface_distance`, it is seated on the surface straight ahead, or
+        twice `standoff_distance`, it is seated on the surface straight ahead, or
         failing that on the nearest surface in any direction. If there is no
         surface within search range either, the sensor stays where the slide left
         it.
 
         Args:
-            surface_distance: The distance to hold between the sensor and the
+            standoff_distance: The distance to hold between the sensor and the
                 surface.
             slide_distance: How far to move before seating.
             slide_direction: Unit vector in world coordinates to move along.
@@ -119,7 +119,7 @@ class SurfaceFinder:
         position, mat = self._pose()
         position = position + slide_distance * np.array(slide_direction, dtype=float)
 
-        surface = self._surface_in_view(position, mat, reach=2 * surface_distance)
+        surface = self._surface_in_view(position, mat, reach=2 * standoff_distance)
         if surface is None:
             surface = self._nearest_surface(position, mat)
         if surface is None:
@@ -129,7 +129,7 @@ class SurfaceFinder:
 
         point, normal = surface
         self._set_pose(
-            point + normal * surface_distance, self._look_along(mat, -normal)
+            point + normal * standoff_distance, self._look_along(mat, -normal)
         )
 
     def _pose(self) -> tuple[np.ndarray, np.ndarray]:

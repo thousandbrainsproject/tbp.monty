@@ -1158,7 +1158,7 @@ class SurfacePolicy(InformedPolicy):
             )
             self._touch_surface_next = False
             action: TouchSurface | SlideAlongSurface = TouchSurface(
-                agent_id=self.agent_id, surface_distance=self.desired_object_distance
+                agent_id=self.agent_id, standoff_distance=self.desired_object_distance
             )
         else:
             action = self._slide_along_surface(ctx, state, percept)
@@ -1198,7 +1198,7 @@ class SurfacePolicy(InformedPolicy):
             agent_id=self.agent_id,
             distance=distance,
             direction=self.tangential_direction(ctx, state, percept),
-            surface_distance=self.desired_object_distance,
+            standoff_distance=self.desired_object_distance,
         )
 
     def tangential_direction(

@@ -457,7 +457,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
             agent_id=AGENT_ID,
             distance=sentinel.distance,
             direction=sentinel.direction,
-            surface_distance=sentinel.surface_distance,
+            standoff_distance=sentinel.standoff_distance,
         )
         actuator_mock = Mock()
 
@@ -470,7 +470,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
             agent_id=AGENT_ID,
             distance=sentinel.distance,
             direction=sentinel.direction,
-            surface_distance=sentinel.surface_distance,
+            standoff_distance=sentinel.standoff_distance,
         )
 
         d = dict(action)
@@ -482,7 +482,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
                 "agent_id": AGENT_ID,
                 "distance": sentinel.distance,
                 "direction": sentinel.direction,
-                "surface_distance": sentinel.surface_distance,
+                "standoff_distance": sentinel.standoff_distance,
             },
         )
 
@@ -491,7 +491,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
             agent_id=AGENT_ID,
             distance=2,
             direction=(1, 2, 3),
-            surface_distance=0.5,
+            standoff_distance=0.5,
         )
 
         s = json.dumps(action, cls=ActionJSONEncoder)
@@ -503,7 +503,7 @@ class SlideAlongSurfaceTest(unittest.TestCase):
 class TouchSurfaceTest(unittest.TestCase):
     def test_delegates_to_actuate_touch_surface(self) -> None:
         action = TouchSurface(
-            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
+            agent_id=AGENT_ID, standoff_distance=sentinel.standoff_distance
         )
         actuator_mock = Mock()
 
@@ -513,7 +513,7 @@ class TouchSurfaceTest(unittest.TestCase):
 
     def test_dict(self) -> None:
         action = TouchSurface(
-            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
+            agent_id=AGENT_ID, standoff_distance=sentinel.standoff_distance
         )
 
         d = dict(action)
@@ -523,12 +523,12 @@ class TouchSurfaceTest(unittest.TestCase):
             {
                 "action": "touch_surface",
                 "agent_id": AGENT_ID,
-                "surface_distance": sentinel.surface_distance,
+                "standoff_distance": sentinel.standoff_distance,
             },
         )
 
     def test_json_serialization(self) -> None:
-        action = TouchSurface(agent_id=AGENT_ID, surface_distance=0.5)
+        action = TouchSurface(agent_id=AGENT_ID, standoff_distance=0.5)
 
         s = json.dumps(action, cls=ActionJSONEncoder)
         decoded = cast("TouchSurface", json.loads(s, cls=ActionJSONDecoder))

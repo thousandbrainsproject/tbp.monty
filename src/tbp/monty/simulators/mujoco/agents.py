@@ -540,7 +540,7 @@ class SurfaceAgent(Agent):
 
         See `SurfaceFinder`.
         """
-        self._surface_finder.touch_surface(action.surface_distance)
+        self._surface_finder.touch_surface(action.standoff_distance)
 
     def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
         """Moves along the surface, then seats the surface sensor on it.
@@ -548,7 +548,7 @@ class SurfaceAgent(Agent):
         See `SurfaceFinder`.
         """
         self._surface_finder.touch_surface(
-            action.surface_distance,
+            action.standoff_distance,
             slide_distance=action.distance,
             slide_direction=action.direction,
         )

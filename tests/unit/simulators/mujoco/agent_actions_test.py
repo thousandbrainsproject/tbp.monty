@@ -464,13 +464,13 @@ class ActuateTouchSurfaceTest(TestCase):
             surface_sensor_id=PATCH_SENSOR_ID,
         )
         action = TouchSurface(
-            agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
+            agent_id=AGENT_ID, standoff_distance=sentinel.standoff_distance
         )
 
         agent.actuate_touch_surface(action)
 
         finder_class_mock.return_value.touch_surface.assert_called_once_with(
-            sentinel.surface_distance
+            sentinel.standoff_distance
         )
 
     def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
@@ -496,7 +496,7 @@ class ActuateTouchSurfaceTest(TestCase):
             "sphere", position=(0.0, 0.0, -0.5), scale=(radius, radius, radius)
         )
 
-        simulator.step([TouchSurface(agent_id=AGENT_ID, surface_distance=distance)])
+        simulator.step([TouchSurface(agent_id=AGENT_ID, standoff_distance=distance)])
 
         np.testing.assert_allclose(
             simulator.states[AGENT_ID].position,
@@ -520,13 +520,13 @@ class ActuateSlideAlongSurfaceTest(TestCase):
             agent_id=AGENT_ID,
             distance=sentinel.distance,
             direction=sentinel.direction,
-            surface_distance=sentinel.surface_distance,
+            standoff_distance=sentinel.standoff_distance,
         )
 
         agent.actuate_slide_along_surface(action)
 
         finder_class_mock.return_value.touch_surface.assert_called_once_with(
-            sentinel.surface_distance,
+            sentinel.standoff_distance,
             slide_distance=sentinel.distance,
             slide_direction=sentinel.direction,
         )
@@ -534,7 +534,7 @@ class ActuateSlideAlongSurfaceTest(TestCase):
     def test_moves_surface_sensor_along_object_in_simulator(self) -> None:
         """The agent starts at the origin, seated on a face of a cube below -Z."""
         half_size = 0.5
-        surface_distance = 0.025
+        standoff_distance = 0.025
         slide_distance = 0.1
         simulator = MuJoCoSimulator(
             agents=[
@@ -553,7 +553,7 @@ class ActuateSlideAlongSurfaceTest(TestCase):
         self.addCleanup(simulator.close)
         simulator.add_object(
             "box",
-            position=(0.0, 0.0, -(surface_distance + half_size)),
+            position=(0.0, 0.0, -(standoff_distance + half_size)),
             scale=(half_size, half_size, half_size),
         )
 
@@ -563,7 +563,7 @@ class ActuateSlideAlongSurfaceTest(TestCase):
                     agent_id=AGENT_ID,
                     distance=slide_distance,
                     direction=(1.0, 0.0, 0.0),
-                    surface_distance=surface_distance,
+                    standoff_distance=standoff_distance,
                 )
             ]
         )
