@@ -33,9 +33,6 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
@@ -390,52 +387,6 @@ class AdvancedPolicyTest(unittest.TestCase):
                         self.assertEqual(
                             last_action.distance,
                             -stored_action.distance,
-                            should_have_moved_back,
-                        )
-                    elif isinstance(stored_action, MoveTangentially):
-                        assert isinstance(last_action, MoveTangentially)
-                        self.assertEqual(
-                            last_action.distance,
-                            -stored_action.distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.direction,
-                            stored_action.direction,
-                            should_have_moved_back,
-                        )
-                    elif isinstance(stored_action, OrientHorizontal):
-                        assert isinstance(last_action, OrientHorizontal)
-                        self.assertEqual(
-                            last_action.rotation_degrees,
-                            -stored_action.rotation_degrees,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.left_distance,
-                            -stored_action.left_distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.forward_distance,
-                            -stored_action.forward_distance,
-                            should_have_moved_back,
-                        )
-                    elif isinstance(stored_action, OrientVertical):
-                        assert isinstance(last_action, OrientVertical)
-                        self.assertEqual(
-                            last_action.rotation_degrees,
-                            -stored_action.rotation_degrees,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.down_distance,
-                            -stored_action.down_distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.forward_distance,
-                            -stored_action.forward_distance,
                             should_have_moved_back,
                         )
                     assert exp.model.learning_modules[

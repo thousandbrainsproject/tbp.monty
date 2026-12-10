@@ -35,7 +35,6 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
@@ -293,7 +292,7 @@ class InformedPolicyRandomWalk(MotorPolicy):
 
 def fixme_undo_last_action(
     last_action: Action,
-) -> LookDown | LookUp | TurnLeft | TurnRight | MoveForward | MoveTangentially:
+) -> LookDown | LookUp | TurnLeft | TurnRight | MoveForward:
     """Returns an action that undoes last action for supported actions.
 
     This implementation duplicates the functionality and the implicit
@@ -304,7 +303,6 @@ def fixme_undo_last_action(
     - TurnLeft
     - TurnRight
     - MoveForward
-    - MoveTangentially
 
     For other actions, raise ValueError explicitly.
 
@@ -346,14 +344,6 @@ def fixme_undo_last_action(
         return MoveForward(
             agent_id=last_action.agent_id,
             distance=-last_action.distance,
-        )
-
-    if isinstance(last_action, MoveTangentially):
-        return MoveTangentially(
-            agent_id=last_action.agent_id,
-            distance=-last_action.distance,
-            # Same direction, negative distance
-            direction=last_action.direction,
         )
 
     raise TypeError(f"Invalid action: {last_action}")
@@ -1091,7 +1081,7 @@ class SurfacePolicy(InformedPolicy):
         """Initialize policy.
 
         Args:
-            alpha: to what degree should the move_tangentially direction be the
+            alpha: to what degree should the direction of each slide be the
                 same as the last step or totally random? 0~same as before, 1~random walk
             desired_object_distance: Distance to maintain from the surface; used for
                 touch_object, move-forward, and jumping to a goal.
@@ -1347,7 +1337,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         """Initialize policy.
 
         Args:
-            alpha: to what degree should the move_tangentially direction be the
+            alpha: to what degree should the direction of each slide be the
                 same as the last step or totally random? 0~same as before, 1~random
                 walk; used when not following principal curvature (PC)
             pc_alpha: the degree to which the moving average of the PC direction

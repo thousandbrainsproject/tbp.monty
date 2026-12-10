@@ -133,7 +133,7 @@ def get_action_name(
 
     e.g.:
 
-        "move_tangentially - distance:13,direction:[1, 2, 3]"
+        "slide_along_surface - distance:13,direction:[1, 2, 3],surface_distance:4"
 
     Args:
         action_stats: Action statistics.
@@ -875,7 +875,7 @@ class PolicyPlot:
             ]["action_sequence"]:
                 actions = actions_state_pair[0]
                 is_tangential_step = any(
-                    "move_tangentially" in action["name"] for action in actions
+                    "slide_along_surface" in action["name"] for action in actions
                 )
                 self.tangential_steps_mask.append(is_tangential_step)
             self.tangential_steps_mask = np.array(self.tangential_steps_mask)

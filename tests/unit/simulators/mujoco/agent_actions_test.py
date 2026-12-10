@@ -11,13 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
-from typing import ClassVar, Concatenate, ParamSpec, Self, cast
+from typing import ClassVar, Concatenate, ParamSpec, Self
 from unittest import TestCase
 from unittest.mock import MagicMock, patch, sentinel
 
 import hypothesis.strategies as st
 import numpy as np
-import numpy.typing as npt
 import pytest
 import quaternion as qt
 from hypothesis import example, given, settings
@@ -27,9 +26,6 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
     SlideAlongSurface,
@@ -42,8 +38,6 @@ from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import (
     DEFAULT_TOLERANCE,
-    IDENTITY_QUATERNION,
-    ZERO_VECTOR,
     QuaternionWXYZ,
     VectorXYZ,
 )
@@ -51,7 +45,6 @@ from tbp.monty.simulators.mujoco import MuJoCoSimulator
 from tbp.monty.simulators.mujoco.agents import (
     DEFAULT_CAMERA_FOVH,
     DEFAULT_SURFACE_SENSOR_ID,
-    Axis,
     DistantAgent,
     SurfaceAgent,
 )
@@ -125,44 +118,6 @@ def agent_test_name(
     """
     agent_name = params_dict["agent_class"].__name__
     return f"{agent_name}{cls.__name__}"
-
-
-def orient_horizontal_position(
-    left: float = 0.0, forward: float = 0.0, theta: float = 0.0
-) -> npt.NDArray[np.float64]:
-    """Helper to calculate position after an OrientHorizontal action.
-
-    Starts from the origin looking down the negative-Z axis.
-
-    Returns:
-        position after the OrientHorizontal action.
-    """
-    # The action results in a move left, then a yaw, then a move forward
-    after_left_pos = np.array([-left, 0.0, 0.0])
-    theta_rot = Rotation.from_euler("y", -theta, degrees=True)
-    theta_matrix = theta_rot.as_matrix()
-    axis_vector = theta_matrix[:, 2] * -forward  # 2 = z-axis
-
-    return after_left_pos + axis_vector
-
-
-def orient_vertical_position(
-    down: float = 0.0, forward: float = 0.0, phi: float = 0.0
-) -> npt.NDArray[np.float64]:
-    """Helper to calculate position after an OrientVertical action.
-
-    Starts from the origin looking down the negative-Z axis.
-
-    Returns:
-        position after the OrientVertical action.
-    """
-    # The action results in a move down, then a pitch, then a move forward
-    after_down_pos = np.array([0.0, -down, 0.0])
-    phi_rot = Rotation.from_euler("x", phi, degrees=True)
-    phi_matrix = phi_rot.as_matrix()
-    axis_vector = phi_matrix[:, 2] * -forward  # 2 = z-axis
-
-    return after_down_pos + axis_vector
 
 
 @parameterized_class(
@@ -399,243 +354,6 @@ class ActionsTest(TestCase):
 
         pitch, _, _ = sensor_rot.as_euler("xyz", degrees=True)
         assert abs(pitch) <= phi_limit + DEFAULT_TOLERANCE
-
-    @given(
-        delta_theta=st.floats(min_value=-180.0, max_value=180.0),
-        # 10 meters seems like a good upper limit given the size of our
-        # test objects.
-        left_distance=st.floats(min_value=0.0, max_value=10.0),
-        forward_distance=st.floats(min_value=0.0, max_value=10.0),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_orient_horizontal(
-        self: Self, /, delta_theta: float, left_distance: float, forward_distance: float
-    ) -> None:
-        """Tests the OrientHorizontal action.
-
-        This test could be more complicated and try to test OrientHorizontal from a
-        variety of starting positions and orientations, or multiple OrientHorizontal
-        actions. This would make the test more complicated and the
-        `orient_horizontal_position` helper would end up duplicating the code that
-        the `actuate_orient_horizontal` method uses.
-
-        We would essentially be testing the underlying mathematical properties of
-        translations and rotations, which isn't really needed.
-
-        Testing starting from the origin tests enough to prove that the action behaves
-        as we expect it to without over-complicating the test.
-        """
-        action = OrientHorizontal(
-            agent_id=AGENT_ID,
-            rotation_degrees=delta_theta,
-            forward_distance=forward_distance,
-            left_distance=left_distance,
-        )
-
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-        agent_pos = agent_state.position
-
-        expected_rot = Rotation.from_euler("y", -delta_theta, degrees=True)
-        expected_pos = orient_horizontal_position(
-            left=left_distance,
-            forward=forward_distance,
-            theta=delta_theta,
-        )
-
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        # Invariant: the agent shouldn't ever leave the XZ plane as a result of
-        # an OrientHorizontal action.
-        assert agent_pos[Axis.Y] == expected_pos[Axis.Y], (
-            "OrientHorizontal action not constrained to the XZ plane."
-        )
-        # Property: the distance from the starting position to the final position
-        # should match the Law of Cosines.
-        a, b = left_distance, forward_distance
-        theta = np.deg2rad(90 - delta_theta)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(theta))
-        np.testing.assert_allclose(
-            np.linalg.norm(agent_pos),
-            expected_distance,
-            err_msg="OrientHorizontal action does not obey the Law of Cosines.",
-        )
-
-    @given(
-        delta_phi=st.floats(min_value=-180.0, max_value=180.0),
-        down_distance=st.floats(min_value=0.0, max_value=10.0),
-        forward_distance=st.floats(min_value=0.0, max_value=10.0),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_orient_vertical(
-        self: Self, /, delta_phi: float, down_distance: float, forward_distance: float
-    ) -> None:
-        """Tests the OrientVertical action.
-
-        See note in `test_orient_horizontal`.
-        """
-        action = OrientVertical(
-            agent_id=AGENT_ID,
-            rotation_degrees=delta_phi,
-            forward_distance=forward_distance,
-            down_distance=down_distance,
-        )
-
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-        agent_pos = agent_state.position
-
-        expected_rot = Rotation.from_euler("x", delta_phi, degrees=True)
-        expected_pos = orient_vertical_position(
-            down=down_distance, forward=forward_distance, phi=delta_phi
-        )
-
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        # Invariant: the agent shouldn't ever leave the YZ plane as a result of
-        # an OrientHorizontal action.
-        assert agent_pos[Axis.X] == expected_pos[Axis.X], (
-            "OrientVertical action not constrained to the YZ plane."
-        )
-        # Property: the distance from the starting position to the final position
-        # should match the Law of Cosines.
-        a, b = down_distance, forward_distance
-        phi = np.deg2rad(90 - delta_phi)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(phi))
-        np.testing.assert_allclose(
-            np.linalg.norm(agent_pos),
-            expected_distance,
-            err_msg="OrientVertical action does not obey the Law of Cosines.",
-        )
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially(self: Self, /, distance: float, theta: float) -> None:
-        # Offset used in the code that generates MoveTangentially actions to set
-        # the origin angle to the positive Y axis instead of the positive X axis.
-        offset = np.pi / 2
-        # Since we're starting from the origin, we can directly calculate this
-        # value without having to apply it to the agent's starting position.
-        direction_vector = np.array(
-            [np.cos(theta - offset), np.sin(theta + offset), 0.0]
-        )
-        action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=distance,
-            direction=tuple(direction_vector),
-        )
-
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        expected_pos = direction_vector * distance
-
-        np.testing.assert_allclose(agent_state.position, expected_pos)
-
-        # Invariant: MoveTangentially should not rotate the agent's orientation.
-        expected_rot = Rotation.from_euler("xyz", ZERO_VECTOR)
-        assert agent_rot.approx_equal(expected_rot), (
-            "MoveTangentially rotated the agent."
-        )
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-        invert_vector=st.booleans(),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially_obeys_inverse_property(
-        self: Self, /, distance: float, theta: float, invert_vector: bool
-    ) -> None:
-        # Offset used in the code that generates MoveTangentially actions to set
-        # the origin angle to the positive Y axis instead of the positive X axis.
-        offset = np.pi / 2
-        # Since we're starting from the origin, we can directly calculate this
-        # value without having to apply it to the agent's starting position.
-        direction_vector = np.array(
-            [np.cos(theta - offset), np.sin(theta + offset), 0.0]
-        )
-        action = MoveTangentially(
-            agent_id=AGENT_ID, distance=distance, direction=tuple(direction_vector)
-        )
-        # We can only invert one of the two values to get an inverse action, so
-        # we test both possibilties.
-        inverse_distance = distance if invert_vector else -distance
-        inverse_direction = direction_vector * -1 if invert_vector else direction_vector
-        inverse_action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=inverse_distance,
-            direction=cast("VectorXYZ", tuple(inverse_direction)),
-        )
-
-        self.sim.step([action, inverse_action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        assert agent_rot.approx_equal(Rotation.from_quat(IDENTITY_QUATERNION))
-        np.testing.assert_allclose(ZERO_VECTOR, agent_state.position)
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-        agent_rotation=unit_quaternion(),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially_from_rotated_agent(
-        self: Self, /, distance: float, theta: float, agent_rotation: QuaternionWXYZ
-    ) -> None:
-        self.sim.step(
-            [
-                SetAgentPose(
-                    agent_id=AGENT_ID,
-                    location=ZERO_VECTOR,
-                    rotation_quat=agent_rotation,
-                )
-            ]
-        )
-        # MoveTangentially directions are in world coordinates. The surface policies
-        # rotate their agent-relative heading by the agent's rotation before
-        # creating the action, so we do the same here.
-        offset = np.pi / 2
-        heading = np.array([np.cos(theta - offset), np.sin(theta + offset), 0.0])
-        rotation = Rotation.from_quat(agent_rotation)
-        direction_vector = rotation.apply(heading)
-        action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=distance,
-            direction=cast("VectorXYZ", tuple(direction_vector)),
-        )
-
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        expected_pos = direction_vector * distance
-
-        np.testing.assert_allclose(
-            agent_state.position, expected_pos, atol=DEFAULT_TOLERANCE
-        )
-
-        # Invariant: MoveTangentially should not rotate the agent's orientation.
-        assert agent_rot.approx_equal(rotation), "MoveTangentially rotated the agent."
 
 
 MAX_RESOLUTION = 256
