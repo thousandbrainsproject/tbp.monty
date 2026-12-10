@@ -37,7 +37,7 @@ from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import IDENTITY_QUATERNION, ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.observations import SensorObservation
-from tbp.monty.simulators.mujoco.surface_finder import RayCastSurfaceFinder
+from tbp.monty.simulators.mujoco.surface_finder import SurfaceFinder
 
 if TYPE_CHECKING:
     from tbp.monty.simulators.mujoco.simulator import MuJoCoSimulator
@@ -515,7 +515,7 @@ class SurfaceAgent(Agent):
             / 2.0
         )
         aspect = config.resolution.width / config.resolution.height
-        self._surface_finder = RayCastSurfaceFinder(
+        self._surface_finder = SurfaceFinder(
             embodiment=self._embodiment,
             sensor_offset=config.position,
             half_fov_tan=(half_fov_tan_y * aspect, half_fov_tan_y),
@@ -538,14 +538,14 @@ class SurfaceAgent(Agent):
     def actuate_touch_surface(self, action: TouchSurface) -> None:
         """Seats the surface sensor on a surface.
 
-        See `RayCastSurfaceFinder`.
+        See `SurfaceFinder`.
         """
         self._surface_finder.touch_surface(action.surface_distance)
 
     def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
         """Moves along the surface, then seats the surface sensor on it.
 
-        See `RayCastSurfaceFinder`.
+        See `SurfaceFinder`.
         """
         self._surface_finder.touch_surface(
             action.surface_distance,

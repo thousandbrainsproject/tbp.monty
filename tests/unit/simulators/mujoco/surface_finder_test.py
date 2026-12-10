@@ -28,7 +28,7 @@ from tbp.monty.math import ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
 from tbp.monty.simulators.mujoco.agents import Embodiment, SurfaceAgent
 from tbp.monty.simulators.mujoco.surface_finder import (
-    RayCastSurfaceFinder,
+    SurfaceFinder,
     fibonacci_sphere,
 )
 from tests.unit.simulators.mujoco.strategies import unit_quaternion
@@ -262,16 +262,10 @@ overshoots = st.floats(min_value=0.001, max_value=0.05)
 
 class TouchSurfaceTest(unittest.TestCase):
     @given(distance=distances, slide_distance=slide_distances)
-    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._set_pose")
-    @patch(
-        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
-        "._nearest_surface"
-    )
-    @patch(
-        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
-        "._surface_in_view"
-    )
-    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._pose")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._surface_in_view")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._pose")
     def test_calls_surface_in_view(
         self,
         pose_mock: MagicMock,
@@ -282,7 +276,7 @@ class TouchSurfaceTest(unittest.TestCase):
         slide_distance: float,
     ) -> None:
         """The view is taken from where the slide ends, reaching twice `distance`."""
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -301,16 +295,10 @@ class TouchSurfaceTest(unittest.TestCase):
         self.assertIs(rotation, sentinel.rotation)
         self.assertEqual(surface_in_view_mock.call_args.kwargs, {"reach": 2 * distance})
 
-    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._set_pose")
-    @patch(
-        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
-        "._nearest_surface"
-    )
-    @patch(
-        "tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder"
-        "._surface_in_view"
-    )
-    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._pose")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._set_pose")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._nearest_surface")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._surface_in_view")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._pose")
     def test_calls_nearest_surface(
         self,
         pose_mock: MagicMock,
@@ -318,7 +306,7 @@ class TouchSurfaceTest(unittest.TestCase):
         nearest_surface_mock: MagicMock,
         set_pose_mock: MagicMock,  # noqa: ARG002
     ) -> None:
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -379,7 +367,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -434,7 +422,7 @@ class TouchSurfaceTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -480,7 +468,7 @@ class TouchSurfaceTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -527,7 +515,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -577,7 +565,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -624,7 +612,7 @@ class TouchSurfaceTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(scene.radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=scene.sensor_offset,
             half_fov_tan=HALF_FOV_TAN,
@@ -671,7 +659,7 @@ class TouchSurfaceTest(unittest.TestCase):
         )
         simulator.add_object("sphere", scale=(scene.radius,) * 3)
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=scene.sensor_offset,
             half_fov_tan=HALF_FOV_TAN,
@@ -729,7 +717,7 @@ class TouchSurfaceTest(unittest.TestCase):
             scale=(MIN_SPHERE_RADIUS,) * 3,
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -781,7 +769,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -830,7 +818,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -885,7 +873,7 @@ class TouchSurfaceTest(unittest.TestCase):
             "box", position=(0.0, 0.0, -CUBE_HALF_SIZE), scale=(CUBE_HALF_SIZE,) * 3
         )
         embodiment = cast("SurfaceAgent", simulator._agents[AGENT_ID])._embodiment
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -914,14 +902,14 @@ see the bottom of: the two walls face each other."""
 
 class SurfaceInViewTest(unittest.TestCase):
     @given(normals=opposed_normals)
-    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._cast")
+    @patch("tbp.monty.simulators.mujoco.surface_finder.SurfaceFinder._cast")
     def test_returns_none_given_normals_in_view_cancel_out(
         self,
         cast_mock: MagicMock,
         normals: list[npt.NDArray[np.float64]],
     ) -> None:
         """Surfaces whose mean normal has no direction cannot be seated on."""
-        finder = RayCastSurfaceFinder(
+        finder = SurfaceFinder(
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
@@ -950,7 +938,7 @@ class LookAlongTest(unittest.TestCase):
     ) -> None:
         matrix = Rotation.from_quat(rotation).as_matrix()
 
-        turned = RayCastSurfaceFinder._look_along(matrix, new_forward)
+        turned = SurfaceFinder._look_along(matrix, new_forward)
 
         nptest.assert_allclose(-turned[:, 2], new_forward, atol=POSITION_TOLERANCE)
 
@@ -964,7 +952,7 @@ class LookAlongTest(unittest.TestCase):
         matrix = Rotation.from_quat(rotation).as_matrix()
         cos_forward_turn = -matrix[:, 2] @ new_forward
 
-        turned = RayCastSurfaceFinder._look_along(matrix, new_forward)
+        turned = SurfaceFinder._look_along(matrix, new_forward)
 
         nptest.assert_allclose(
             np.trace(turned @ matrix.T),

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from tbp.monty.math import QuaternionWXYZ, VectorXYZ
     from tbp.monty.simulators.mujoco.agents import Embodiment
 
-__all__ = ["RayCastSurfaceFinder"]
+__all__ = ["SurfaceFinder"]
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ _SEARCH_DIRECTIONS = fibonacci_sphere(6000)
 """Where to look for a surface that is not in view; about 2.6 degrees apart."""
 
 
-class RayCastSurfaceFinder:
+class SurfaceFinder:
     """Seats a sensor on a surface using ray casts.
 
     The sensor is assumed to look along the agent's -Z axis from `sensor_offset`,

@@ -383,8 +383,8 @@ other_sensor_ids = st.sets(st.sampled_from(OTHER_SENSOR_IDS))
 
 
 class InitTest(TestCase):
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_ray_cast_surface_finder_with_surface_sensor_position(
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    def test_calls_surface_finder_with_surface_sensor_position(
         self, finder_class_mock: MagicMock
     ) -> None:
         agent = SurfaceAgent(
@@ -407,8 +407,8 @@ class InitTest(TestCase):
         assert finder_arguments["sensor_offset"] is sentinel.position
 
     @given(resolution=resolutions, zoom=zooms)
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_ray_cast_surface_finder_with_surface_sensor_field_of_view(
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    def test_calls_surface_finder_with_surface_sensor_field_of_view(
         self,
         finder_class_mock: MagicMock,
         resolution: Resolution2D,
@@ -453,7 +453,7 @@ class InitTest(TestCase):
 
 
 class ActuateTouchSurfaceTest(TestCase):
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
     def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
@@ -506,7 +506,7 @@ class ActuateTouchSurfaceTest(TestCase):
 
 
 class ActuateSlideAlongSurfaceTest(TestCase):
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
     def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
         agent = SurfaceAgent(
             simulator=MagicMock(),
