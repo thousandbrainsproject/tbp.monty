@@ -494,12 +494,10 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         np.testing.assert_array_equal(self.policy.tangent_locs[0], self.location)
         self.assertEqual(self.policy.tangent_norms, [None])
 
-    def test_does_not_append_to_tangent_locs_and_tangent_norms_if_last_action_did_not_put_sensor_on_surface(  # noqa: E501
+    def test_does_not_append_to_tangent_locs_and_tangent_norms_if_there_is_no_last_action(  # noqa: E501
         self,
     ):
-        self.policy.last_surface_policy_action = LookUp(
-            agent_id=self.agent_id, rotation_degrees=0
-        )
+        self.policy.last_surface_policy_action = None
 
         with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
             self.policy(

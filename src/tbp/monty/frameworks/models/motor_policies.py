@@ -1438,11 +1438,9 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         Returns:
             A MotorPolicyResult that contains the actions to take.
         """
-        if isinstance(
-            self.last_surface_policy_action, (TouchSurface, SlideAlongSurface)
-        ):
-            # The sensor has been seated on the surface since we last chose where
-            # to go, so this is a location we visited by moving along the surface.
+        if self.last_surface_policy_action is not None:
+            # We have acted since the episode began, so this is a location we
+            # moved to, rather than the one the episode started at.
             self.tangent_locs.append(
                 percept.location,
             )
