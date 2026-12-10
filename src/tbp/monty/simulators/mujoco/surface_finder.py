@@ -92,8 +92,10 @@ class SurfaceFinder:
         self._sensor_offset = np.array(sensor_offset, dtype=np.float64)
         self._search_range = search_range
 
+        # For each ray through the sensor's field of view, the tangents of its
+        # horizontal and vertical angles from the direction the sensor looks in.
         grid = np.linspace(-1.0, 1.0, rays_per_side)
-        self._view = np.array(
+        self._ray_tangents = np.array(
             [(u * half_fov_tan[0], v * half_fov_tan[1]) for v in grid for u in grid]
         )
 
@@ -139,14 +141,14 @@ class SurfaceFinder:
     def _cast(
         self,
         origin: npt.NDArray[np.float64],
-        directions: npt.NDArray[np.float64],
+        ray_directions: npt.NDArray[np.float64],
         cutoff: float,
     ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
         """Cast rays from `origin`.
 
         Args:
             origin: Where the rays start.
-            directions: Unit vectors, shape (n, 3).
+            ray_directions: Unit vectors, shape (n, 3).
             cutoff: Surfaces further away than this are ignored.
 
         Returns:
@@ -157,8 +159,8 @@ class SurfaceFinder:
             back faces.
         """
         sim = self._embodiment.sim
-        directions = np.ascontiguousarray(directions, dtype=np.float64)
-        n = len(directions)
+        ray_directions = np.ascontiguousarray(ray_directions, dtype=np.float64)
+        n = len(ray_directions)
         geom_ids = np.full(n, -1, dtype=np.int32)
         distances = np.full(n, -1.0, dtype=np.float64)
         normals = np.zeros((n, 3), dtype=np.float64)
@@ -166,7 +168,7 @@ class SurfaceFinder:
             sim.model,
             sim.data,
             np.ascontiguousarray(origin, dtype=np.float64),
-            directions.reshape(-1),
+            ray_directions.reshape(-1),
             None,  # no geom group filtering
             1,  # include static geoms
             -1,  # do not exclude any body
@@ -180,7 +182,7 @@ class SurfaceFinder:
         # range, so a ray can still report a surface beyond it.
         hit = (distances >= 0) & (distances <= cutoff)
         distances = np.where(hit, distances, np.inf)
-        visible = hit & (np.einsum("ij,ij->i", normals, directions) < 0)
+        visible = hit & (np.einsum("ij,ij->i", normals, ray_directions) < 0)
         return distances, normals, visible
 
     def _surface_in_view(
@@ -202,9 +204,13 @@ class SurfaceFinder:
             rotation_matrix[:, 1],
             -rotation_matrix[:, 2],
         )
-        directions = forward + self._view[:, :1] * right + self._view[:, 1:] * up
-        directions /= np.linalg.norm(directions, axis=1, keepdims=True)
-        distances, normals, visible = self._cast(position, directions, reach)
+        # One ray per point of a grid over the field of view: the direction the
+        # sensor looks in, tilted sideways and vertically by the ray's tangents.
+        sideways = self._ray_tangents[:, :1] * right
+        vertical = self._ray_tangents[:, 1:] * up
+        ray_directions = forward + sideways + vertical
+        ray_directions /= np.linalg.norm(ray_directions, axis=1, keepdims=True)
+        distances, normals, visible = self._cast(position, ray_directions, reach)
         if not visible.any():
             return None
 
@@ -213,12 +219,12 @@ class SurfaceFinder:
         if length < 1e-9:
             return None
 
-        center = len(directions) // 2
+        center = len(ray_directions) // 2
         if visible[center]:
             target = center
         else:
             target = int(np.argmin(np.where(visible, distances, np.inf)))
-        return position + directions[target] * distances[target], normal / length
+        return position + ray_directions[target] * distances[target], normal / length
 
     def _nearest_surface(
         self,
@@ -234,14 +240,16 @@ class SurfaceFinder:
             in any direction. The latter may be the inside of an object that the
             sensor has ended up in, which seating on then leaves.
         """
-        directions = np.vstack([-rotation_matrix[:, 2][None, :], _SEARCH_DIRECTIONS])
+        ray_directions = np.vstack(
+            [-rotation_matrix[:, 2][None, :], _SEARCH_DIRECTIONS]
+        )
         distances, normals, visible = self._cast(
-            position, directions, self._search_range
+            position, ray_directions, self._search_range
         )
         target = 0 if visible[0] else int(np.argmin(distances))
         if not np.isfinite(distances[target]):
             return None
-        return position + directions[target] * distances[target], normals[target]
+        return position + ray_directions[target] * distances[target], normals[target]
 
     @staticmethod
     def _look_along(
