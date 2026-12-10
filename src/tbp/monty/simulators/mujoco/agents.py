@@ -50,9 +50,6 @@ logger = logging.getLogger(__name__)
 # TODO: Make this configurable
 DEFAULT_CAMERA_FOVH: float = 90.0
 
-# The sensor a SurfaceAgent keeps on the surface, unless configured otherwise.
-DEFAULT_SURFACE_SENSOR_ID = SensorID("patch")
-
 
 def zoom_fovy(base_fovh: float, resolution: Resolution2D, zoom: float) -> float:
     """Calculate the vertical field of view for a given zoom level and resolution.
@@ -485,9 +482,9 @@ class SurfaceAgent(Agent):
         simulator: MuJoCoSimulator,
         agent_id: AgentID,
         sensor_configs: dict[SensorID, SensorConfig],
+        surface_sensor_id: SensorID,
         position: VectorXYZ = ZERO_VECTOR,
         rotation: QuaternionWXYZ = IDENTITY_QUATERNION,
-        surface_sensor_id: SensorID = DEFAULT_SURFACE_SENSOR_ID,
     ):
         """Initialize the agent.
 
@@ -495,31 +492,34 @@ class SurfaceAgent(Agent):
             simulator: The simulator the agent lives in.
             agent_id: The agent's ID.
             sensor_configs: The agent's sensors.
-            position: Initial position.
-            rotation: Initial rotation.
             surface_sensor_id: The sensor that `TouchSurface` and
                 `SlideAlongSurface` put on the surface.
+            position: Initial position.
+            rotation: Initial rotation.
+
+        Raises:
+            ValueError: If `surface_sensor_id` is not one of the agent's sensors.
         """
+        if surface_sensor_id not in sensor_configs:
+            raise ValueError(
+                f"Surface agent '{agent_id}' has no sensor '{surface_sensor_id}' "
+                "to put on a surface"
+            )
         self._embodiment = Embodiment(
             simulator, agent_id, sensor_configs, position, rotation
         )
         self.id = agent_id
-        self._surface_sensor_id = surface_sensor_id
-        self._surface_finder: RayCastSurfaceFinder | None = None
-        config = sensor_configs.get(surface_sensor_id)
-        if config is not None:
-            half_fov_tan_y = np.tan(
-                np.deg2rad(
-                    zoom_fovy(DEFAULT_CAMERA_FOVH, config.resolution, config.zoom)
-                )
-                / 2.0
-            )
-            aspect = config.resolution.width / config.resolution.height
-            self._surface_finder = RayCastSurfaceFinder(
-                embodiment=self._embodiment,
-                sensor_offset=config.position,
-                half_fov_tan=(half_fov_tan_y * aspect, half_fov_tan_y),
-            )
+        config = sensor_configs[surface_sensor_id]
+        half_fov_tan_y = np.tan(
+            np.deg2rad(zoom_fovy(DEFAULT_CAMERA_FOVH, config.resolution, config.zoom))
+            / 2.0
+        )
+        aspect = config.resolution.width / config.resolution.height
+        self._surface_finder = RayCastSurfaceFinder(
+            embodiment=self._embodiment,
+            sensor_offset=config.position,
+            half_fov_tan=(half_fov_tan_y * aspect, half_fov_tan_y),
+        )
 
     @property
     def state(self) -> AgentState:
@@ -540,30 +540,18 @@ class SurfaceAgent(Agent):
 
         See `RayCastSurfaceFinder`.
         """
-        self._require_surface_finder().touch_surface(action.surface_distance)
+        self._surface_finder.touch_surface(action.surface_distance)
 
     def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
         """Moves along the surface, then seats the surface sensor on it.
 
         See `RayCastSurfaceFinder`.
         """
-        self._require_surface_finder().touch_surface(
+        self._surface_finder.touch_surface(
             action.surface_distance,
             slide_distance=action.distance,
             slide_direction=action.direction,
         )
-
-    def _require_surface_finder(self) -> RayCastSurfaceFinder:
-        """Return the agent's surface finder.
-
-        Raises:
-            ValueError: If the agent does not have its surface sensor.
-        """
-        if self._surface_finder is None:
-            raise ValueError(
-                f"{self} has no sensor '{self._surface_sensor_id}' to put on a surface"
-            )
-        return self._surface_finder
 
     def actuate_set_agent_pose(self, action: SetAgentPose) -> None:
         """Directly sets the agent's position and location."""

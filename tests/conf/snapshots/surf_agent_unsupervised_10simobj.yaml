@@ -75,6 +75,7 @@ experiment:
         - _target_: tbp.monty.simulators.mujoco.agents.SurfaceAgent
           _partial_: true
           agent_id: agent_id_0
+          surface_sensor_id: patch
           sensor_configs:
             patch:
               _target_: tbp.monty.frameworks.sensors.SensorConfig

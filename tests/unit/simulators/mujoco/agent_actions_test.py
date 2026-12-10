@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
-from typing import ClassVar, Concatenate, ParamSpec, Self
+from typing import Any, ClassVar, Concatenate, ParamSpec, Self
 from unittest import TestCase
 from unittest.mock import MagicMock, patch, sentinel
 
@@ -44,7 +44,6 @@ from tbp.monty.math import (
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
 from tbp.monty.simulators.mujoco.agents import (
     DEFAULT_CAMERA_FOVH,
-    DEFAULT_SURFACE_SENSOR_ID,
     DistantAgent,
     SurfaceAgent,
 )
@@ -105,7 +104,7 @@ def skip_on_missing_actuate() -> Generator[None]:
 def agent_test_name(
     cls: type,
     num: int,  # noqa: ARG001
-    params_dict: dict[str, type],
+    params_dict: dict[str, Any],
 ) -> str:
     """Function used by `parameterized_class` to determine the class name for the test.
 
@@ -121,7 +120,13 @@ def agent_test_name(
 
 
 @parameterized_class(
-    [{"agent_class": DistantAgent}, {"agent_class": SurfaceAgent}],
+    [
+        {"agent_class": DistantAgent, "agent_arguments": {}},
+        {
+            "agent_class": SurfaceAgent,
+            "agent_arguments": {"surface_sensor_id": PATCH_SENSOR_ID},
+        },
+    ],
     class_name_func=agent_test_name,
 )
 class ActionsTest(TestCase):
@@ -133,6 +138,7 @@ class ActionsTest(TestCase):
 
     sim: ClassVar[MuJoCoSimulator]
     agent_class: ClassVar[type]
+    agent_arguments: ClassVar[dict[str, Any]]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -149,6 +155,7 @@ class ActionsTest(TestCase):
                             resolution=DEFAULT_RESOLUTION,
                         ),
                     },
+                    **cls.agent_arguments,
                 )
             ]
         )
@@ -369,6 +376,82 @@ resolutions = st.builds(
 zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
 
 
+OTHER_SENSOR_IDS = [SensorID("sensor_id_1"), SensorID("sensor_id_2")]
+"""Sensors of a surface agent other than the one it puts on the surface."""
+
+other_sensor_ids = st.sets(st.sampled_from(OTHER_SENSOR_IDS))
+
+
+class InitTest(TestCase):
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_ray_cast_surface_finder_with_surface_sensor_position(
+        self, finder_class_mock: MagicMock
+    ) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                OTHER_SENSOR_IDS[0]: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.other_position
+                ),
+                PATCH_SENSOR_ID: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.position
+                ),
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
+        )
+
+        finder_class_mock.assert_called_once()
+        finder_arguments = finder_class_mock.call_args.kwargs
+        assert finder_arguments["embodiment"] is agent._embodiment
+        assert finder_arguments["sensor_offset"] is sentinel.position
+
+    @given(resolution=resolutions, zoom=zooms)
+    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
+    def test_calls_ray_cast_surface_finder_with_surface_sensor_field_of_view(
+        self,
+        finder_class_mock: MagicMock,
+        resolution: Resolution2D,
+        zoom: float,
+    ) -> None:
+        """Zooming in divides the tangent of half the field of view by the zoom."""
+        half_fov_tan_horizontal = np.tan(np.deg2rad(DEFAULT_CAMERA_FOVH) / 2) / zoom
+        half_fov_tan_vertical = (
+            half_fov_tan_horizontal * resolution.height / resolution.width
+        )
+
+        SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=resolution, zoom=zoom)
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
+        )
+
+        np.testing.assert_allclose(
+            finder_class_mock.call_args.kwargs["half_fov_tan"],
+            (half_fov_tan_horizontal, half_fov_tan_vertical),
+        )
+
+    @given(sensor_ids=other_sensor_ids)
+    def test_raises_value_error_given_sensor_configs_without_surface_sensor(
+        self, sensor_ids: set[SensorID]
+    ) -> None:
+        sensor_configs = {
+            sensor_id: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            for sensor_id in sensor_ids
+        }
+
+        with pytest.raises(ValueError, match="no sensor"):
+            SurfaceAgent(
+                simulator=MagicMock(),
+                agent_id=AGENT_ID,
+                sensor_configs=sensor_configs,
+                surface_sensor_id=PATCH_SENSOR_ID,
+            )
+
+
 class ActuateTouchSurfaceTest(TestCase):
     @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
     def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
@@ -376,8 +459,9 @@ class ActuateTouchSurfaceTest(TestCase):
             simulator=MagicMock(),
             agent_id=AGENT_ID,
             sensor_configs={
-                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
             },
+            surface_sensor_id=PATCH_SENSOR_ID,
         )
         action = TouchSurface(
             agent_id=AGENT_ID, surface_distance=sentinel.surface_distance
@@ -389,80 +473,6 @@ class ActuateTouchSurfaceTest(TestCase):
             sentinel.surface_distance
         )
 
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_finder_with_surface_sensor_position(
-        self, finder_class_mock: MagicMock
-    ) -> None:
-        surface_sensor_id = SensorID("surface_sensor")
-        agent = SurfaceAgent(
-            simulator=MagicMock(),
-            agent_id=AGENT_ID,
-            sensor_configs={
-                PATCH_SENSOR_ID: SensorConfig(
-                    resolution=DEFAULT_RESOLUTION, position=sentinel.other_position
-                ),
-                surface_sensor_id: SensorConfig(
-                    resolution=DEFAULT_RESOLUTION, position=sentinel.position
-                ),
-            },
-            surface_sensor_id=surface_sensor_id,
-        )
-
-        agent.actuate_touch_surface(
-            TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
-        )
-
-        finder_class_mock.assert_called_once()
-        finder_arguments = finder_class_mock.call_args.kwargs
-        assert finder_arguments["embodiment"] is agent._embodiment
-        assert finder_arguments["sensor_offset"] is sentinel.position
-
-    @given(resolution=resolutions, zoom=zooms)
-    @patch("tbp.monty.simulators.mujoco.agents.RayCastSurfaceFinder")
-    def test_calls_finder_with_surface_sensor_field_of_view(
-        self,
-        finder_class_mock: MagicMock,
-        resolution: Resolution2D,
-        zoom: float,
-    ) -> None:
-        """Zooming in divides the tangent of half the field of view by the zoom."""
-        agent = SurfaceAgent(
-            simulator=MagicMock(),
-            agent_id=AGENT_ID,
-            sensor_configs={
-                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
-                    resolution=resolution, zoom=zoom
-                )
-            },
-        )
-        half_fov_tan_horizontal = np.tan(np.deg2rad(DEFAULT_CAMERA_FOVH) / 2) / zoom
-        half_fov_tan_vertical = (
-            half_fov_tan_horizontal * resolution.height / resolution.width
-        )
-
-        agent.actuate_touch_surface(
-            TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
-        )
-
-        np.testing.assert_allclose(
-            finder_class_mock.call_args.kwargs["half_fov_tan"],
-            (half_fov_tan_horizontal, half_fov_tan_vertical),
-        )
-
-    def test_raises_value_error_given_agent_without_surface_sensor(self) -> None:
-        agent = SurfaceAgent(
-            simulator=MagicMock(),
-            agent_id=AGENT_ID,
-            sensor_configs={
-                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
-            },
-        )
-
-        with pytest.raises(ValueError, match="no sensor"):
-            agent.actuate_touch_surface(
-                TouchSurface(agent_id=AGENT_ID, surface_distance=MagicMock())
-            )
-
     def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
         """The agent starts at the origin looking down the -Z axis at a sphere."""
         radius = 0.1
@@ -473,10 +483,11 @@ class ActuateTouchSurfaceTest(TestCase):
                     SurfaceAgent,
                     agent_id=AGENT_ID,
                     sensor_configs={
-                        DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
+                        PATCH_SENSOR_ID: SensorConfig(
                             resolution=DEFAULT_RESOLUTION, zoom=10.0
                         )
                     },
+                    surface_sensor_id=PATCH_SENSOR_ID,
                 )
             ]
         )
@@ -501,8 +512,9 @@ class ActuateSlideAlongSurfaceTest(TestCase):
             simulator=MagicMock(),
             agent_id=AGENT_ID,
             sensor_configs={
-                DEFAULT_SURFACE_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
             },
+            surface_sensor_id=PATCH_SENSOR_ID,
         )
         action = SlideAlongSurface(
             agent_id=AGENT_ID,
@@ -519,25 +531,6 @@ class ActuateSlideAlongSurfaceTest(TestCase):
             slide_direction=sentinel.direction,
         )
 
-    def test_raises_value_error_given_agent_without_surface_sensor(self) -> None:
-        agent = SurfaceAgent(
-            simulator=MagicMock(),
-            agent_id=AGENT_ID,
-            sensor_configs={
-                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
-            },
-        )
-
-        with pytest.raises(ValueError, match="no sensor"):
-            agent.actuate_slide_along_surface(
-                SlideAlongSurface(
-                    agent_id=AGENT_ID,
-                    distance=MagicMock(),
-                    direction=MagicMock(),
-                    surface_distance=MagicMock(),
-                )
-            )
-
     def test_moves_surface_sensor_along_object_in_simulator(self) -> None:
         """The agent starts at the origin, seated on a face of a cube below -Z."""
         half_size = 0.5
@@ -549,10 +542,11 @@ class ActuateSlideAlongSurfaceTest(TestCase):
                     SurfaceAgent,
                     agent_id=AGENT_ID,
                     sensor_configs={
-                        DEFAULT_SURFACE_SENSOR_ID: SensorConfig(
+                        PATCH_SENSOR_ID: SensorConfig(
                             resolution=DEFAULT_RESOLUTION, zoom=10.0
                         )
                     },
+                    surface_sensor_id=PATCH_SENSOR_ID,
                 )
             ]
         )

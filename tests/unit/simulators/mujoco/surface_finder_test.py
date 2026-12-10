@@ -22,6 +22,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tbp.monty.frameworks.agents import AgentID
+from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
@@ -33,6 +34,11 @@ from tbp.monty.simulators.mujoco.surface_finder import (
 from tests.unit.simulators.mujoco.strategies import unit_quaternion
 
 AGENT_ID = AgentID("agent_id_0")
+
+SENSOR_ID = SensorID("sensor_id_0")
+RESOLUTION = Resolution2D(width=64, height=64)
+"""The agent's own surface sensor. The tests build their own finder, so its field
+of view is not the one under test."""
 
 HALF_FOV_TAN = (0.1, 0.06)
 """Half fields of view of the finder under test: horizontally that of a patch at
@@ -359,7 +365,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=cast(
                         "VectorXYZ",
                         tuple(-direction * reach_fraction * 2 * distance),
@@ -418,7 +425,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=cast("VectorXYZ", tuple(sensor)),
                     rotation=rotation_looking_along(direction, roll),
                 )
@@ -463,7 +471,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=cast("VectorXYZ", tuple(sensor)),
                     rotation=rotation_looking_along(-point_direction, roll),
                 )
@@ -508,7 +517,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=(CUBE_HALF_SIZE + overhang, 0.0, distance),
                 )
             ]
@@ -556,7 +566,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=(0.0, 0.0, height_fraction * distance),
                     rotation=rotation_looking_along(np.array([1.0, 0.0, 0.0]), roll),
                 )
@@ -604,7 +615,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=scene.agent_position,
                     rotation=scene.agent_rotation,
                 )
@@ -650,7 +662,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=scene.agent_position,
                     rotation=scene.agent_rotation,
                 )
@@ -695,7 +708,14 @@ class TouchSurfaceTest(unittest.TestCase):
         distance: float,
     ) -> None:
         simulator = MuJoCoSimulator(
-            agents=[partial(SurfaceAgent, agent_id=AGENT_ID, sensor_configs={})]
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
+                )
+            ]
         )
         # The agent starts at the origin, looking down the -Z axis.
         simulator.add_object(
@@ -747,7 +767,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=(CUBE_HALF_SIZE - side_gap, 0.0, -depth),
                     rotation=cast(
                         "QuaternionWXYZ",
@@ -798,7 +819,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=(0.0, 0.0, distance),
                     rotation=agent_rotation,
                 )
@@ -853,7 +875,8 @@ class TouchSurfaceTest(unittest.TestCase):
                 partial(
                     SurfaceAgent,
                     agent_id=AGENT_ID,
-                    sensor_configs={},
+                    sensor_configs={SENSOR_ID: SensorConfig(resolution=RESOLUTION)},
+                    surface_sensor_id=SENSOR_ID,
                     position=(CUBE_HALF_SIZE - edge_gap, 0.0, distance),
                 )
             ]
