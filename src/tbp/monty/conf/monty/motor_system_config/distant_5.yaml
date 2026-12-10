@@ -3,8 +3,8 @@
 _target_: tbp.monty.frameworks.models.motor_system.MotorSystem
 policy_selector:
   _target_: tbp.monty.frameworks.models.motor_policy_selectors.DistantPolicySelector
-  jump_to_goal:
-    _target_: ${monty.class:tbp.monty.frameworks.models.motor_policies.JumpToGoal}
+  jump_to_observe_goal:
+    _target_: ${monty.class:tbp.monty.frameworks.models.motor_policies.JumpToObserveGoal}
     agent_id: agent_id_0
     sensor_id: view_finder
     desired_object_distance: 0.03

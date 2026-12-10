@@ -490,7 +490,7 @@ class PredefinedPolicy(MotorPolicy):
         self.episode_step = memento["episode_step"]
 
 
-class JumpToGoal(MotorPolicy):
+class JumpToObserveGoal(MotorPolicy):
     """Policy that moves to observe a pose specified by a goal.
 
     Requires that the goal provides a surface normal and its location. The agent will
@@ -521,9 +521,9 @@ class JumpToGoal(MotorPolicy):
         self._desired_object_distance = desired_object_distance
 
         # TODO: make this part of `__init__()` after `reset()` is removed.
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
-    def _init_JumpToGoal(self) -> None:  # noqa: N802
+    def _init_JumpToObserveGoal(self) -> None:  # noqa: N802
         self._undo_action = None
         self._reset_jump_state()
 
@@ -547,7 +547,7 @@ class JumpToGoal(MotorPolicy):
         pass
 
     def reset(self) -> None:
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
     def __call__(
         self,
@@ -560,9 +560,9 @@ class JumpToGoal(MotorPolicy):
         """Return a motor policy result containing the next actions to take.
 
         This policy should always be called twice. The first call will generate actions
-        to jump to the goal. The second call is necessary to check if we should undo the
-        jump. If undo is needed, the second call will return undo actions. Otherwise,
-        the second call will return None.
+        to jump to observe the goal. The second call is necessary to check if we should
+        undo the jump. If undo is needed, the second call will return undo actions.
+        Otherwise, the second call will return None.
 
         Args:
             ctx: The runtime context.
@@ -571,7 +571,7 @@ class JumpToGoal(MotorPolicy):
                 Defaults to None.
             percept: The percept from (as of this writing) the first sensor
                 module.
-            goal: The goal to jump to. Should not be None.
+            goal: The goal to jump to observe. Should not be None.
 
         Returns:
             A MotorPolicyResult that contains the actions to take or None if the policy
@@ -655,7 +655,7 @@ class JumpToGoal(MotorPolicy):
 
         Args:
             state: The current state of the motor system.
-            goal: The goal to jump to.
+            goal: The goal to jump to observe.
 
         Returns:
             A list of jump actions to take.
@@ -762,7 +762,7 @@ class InformedPolicy(BasePolicy):
 
         Args:
             use_goal_driven_actions: Whether to enable the motor system to
-                attempt to jump (i.e. teleport) the agent to a specified goal.
+                attempt to jump (i.e. teleport) the agent to observe a specified goal.
             **kwargs: Additional keyword arguments.
         """
         super().__init__(**kwargs)
@@ -905,7 +905,7 @@ class InformedPolicy(BasePolicy):
 
         Args:
             state: The current state of the motor system.
-            goal: The goal to jump to.
+            goal: The goal to jump to observe.
 
         Returns:
             A list of jump actions to take.
@@ -1117,7 +1117,7 @@ class SurfacePolicy(InformedPolicy):
             alpha: to what degree should the move_tangentially direction be the
                 same as the last step or totally random? 0~same as before, 1~random walk
             desired_object_distance: Distance to maintain from the surface; used for
-                touch_object, move-forward, and jumping to a goal.
+                touch_object, move-forward, and jumping to observe a goal.
             **kwargs: ?
         """
         super().__init__(**kwargs)

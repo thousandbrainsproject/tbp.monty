@@ -20,7 +20,7 @@ from tbp.monty.experiment.motor_system import (
 )
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_policies import (
-    JumpToGoal,
+    JumpToObserveGoal,
     MotorPolicy,
     MotorPolicyResult,
     PolicyStatus,
@@ -123,12 +123,12 @@ class SinglePolicySelector(MotorPolicySelector):
 class DistantPolicySelector(MotorPolicySelector):
     def __init__(
         self,
-        jump_to_goal: JumpToGoal,
+        jump_to_observe_goal: JumpToObserveGoal,
         look_at_goal: LookAtGoal,
         default: MotorPolicy,
     ):
         # policies
-        self._jump_to_goal = jump_to_goal
+        self._jump_to_observe_goal = jump_to_observe_goal
         self._look_at_goal = look_at_goal
         self._default = default
 
@@ -140,12 +140,12 @@ class DistantPolicySelector(MotorPolicySelector):
         self._selected_goals: list[Goal | None] = []
 
     def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        self._jump_to_goal.fixme_provide_motor_system(motor_system)
+        self._jump_to_observe_goal.fixme_provide_motor_system(motor_system)
         self._look_at_goal.fixme_provide_motor_system(motor_system)
         self._default.fixme_provide_motor_system(motor_system)
 
     def reset(self) -> None:
-        self._jump_to_goal.reset()
+        self._jump_to_observe_goal.reset()
         self._look_at_goal.reset()
         self._default.reset()
 
@@ -155,7 +155,7 @@ class DistantPolicySelector(MotorPolicySelector):
 
     def state_dict(self) -> Memento:
         return {
-            "jump_to_goal": self._jump_to_goal.state_dict(),
+            "jump_to_observe_goal": self._jump_to_observe_goal.state_dict(),
             "look_at_goal": self._look_at_goal.state_dict(),
             "default": self._default.state_dict(),
         }
@@ -169,10 +169,10 @@ class DistantPolicySelector(MotorPolicySelector):
         goals: Sequence[Goal],
     ) -> MotorPolicyResult:
         gsg_goals = [g for g in goals if g.sender_type == "GSG"]
-        # Handle possibly undoing a jump or jumping to a new LM GSG goal.
+        # Handle possibly undoing a jump or jumping to observe a new LM GSG goal.
         if self._is_jumping:
             goal = highest_confidence_goal(gsg_goals) if gsg_goals else None
-            result = self._jump_to_goal(
+            result = self._jump_to_observe_goal(
                 ctx,
                 observations,
                 state,
@@ -181,13 +181,13 @@ class DistantPolicySelector(MotorPolicySelector):
             )
             self._is_jumping = result.status == PolicyStatus.IN_PROGRESS
             if result.actions:
-                self._update_telemetry(policy=self._jump_to_goal, goal=goal)
+                self._update_telemetry(policy=self._jump_to_observe_goal, goal=goal)
                 return result
 
-        # Handle jumping to an LM GSG's goal.
+        # Handle jumping to observe an LM GSG's goal.
         if gsg_goals:
             goal = highest_confidence_goal(gsg_goals)
-            result = self._jump_to_goal(
+            result = self._jump_to_observe_goal(
                 ctx,
                 observations,
                 state,
@@ -196,7 +196,7 @@ class DistantPolicySelector(MotorPolicySelector):
             )
 
             self._is_jumping = result.status == PolicyStatus.IN_PROGRESS
-            self._update_telemetry(policy=self._jump_to_goal, goal=goal)
+            self._update_telemetry(policy=self._jump_to_observe_goal, goal=goal)
             return result
 
         # Handle looking at an SM's goal.
