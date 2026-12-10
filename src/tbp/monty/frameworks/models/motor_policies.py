@@ -1092,7 +1092,7 @@ class SurfacePolicy(InformedPolicy):
         super().__init__(**kwargs)
         self.alpha = alpha
         self.desired_object_distance = desired_object_distance
-        self.slide_distance = slide_distance
+        self._slide_distance = slide_distance
 
         self._telemetry = SurfacePolicyTelemetry()
 
@@ -1180,7 +1180,7 @@ class SurfacePolicy(InformedPolicy):
         Returns:
             SlideAlongSurface action.
         """
-        distance = self.slide_distance
+        distance = self._slide_distance
 
         # be careful if you're falling off the object!
         if percept.get_feature_by_name("object_coverage") < 0.2:
