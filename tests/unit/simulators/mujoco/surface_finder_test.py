@@ -881,6 +881,43 @@ class TouchSurfaceTest(unittest.TestCase):
         )
 
 
+RAY_COUNT = RAYS_PER_SIDE**2
+"""The number of rays the finder casts through its view."""
+
+opposed_normals = st.lists(unit_vectors(), min_size=1, max_size=RAY_COUNT // 2)
+"""Each is seen along with its opposite, as when looking down a slot too deep to
+see the bottom of: the two walls face each other."""
+
+
+class SurfaceInViewTest(unittest.TestCase):
+    @given(normals=opposed_normals)
+    @patch("tbp.monty.simulators.mujoco.surface_finder.RayCastSurfaceFinder._cast")
+    def test_returns_none_given_normals_in_view_cancel_out(
+        self,
+        cast_mock: MagicMock,
+        normals: list[npt.NDArray[np.float64]],
+    ) -> None:
+        """Surfaces whose mean normal has no direction cannot be seated on."""
+        finder = RayCastSurfaceFinder(
+            embodiment=MagicMock(),
+            sensor_offset=ZERO_VECTOR,
+            half_fov_tan=HALF_FOV_TAN,
+            rays_per_side=RAYS_PER_SIDE,
+        )
+        ray_normals = np.zeros((RAY_COUNT, 3))
+        ray_normals[: len(normals)] = normals
+        ray_normals[len(normals) : 2 * len(normals)] = -np.array(normals)
+        visible = np.arange(RAY_COUNT) < 2 * len(normals)
+        ray_distances = np.where(visible, MIN_DISTANCE, np.inf)
+        cast_mock.return_value = (ray_distances, ray_normals, visible)
+
+        surface = finder._surface_in_view(
+            np.zeros(3), np.eye(3), reach=2 * MIN_DISTANCE
+        )
+
+        self.assertIsNone(surface)
+
+
 class LookAlongTest(unittest.TestCase):
     @given(rotation=unit_quaternion(), new_forward=unit_vectors())
     def test_returns_rotation_looking_along_new_forward(
