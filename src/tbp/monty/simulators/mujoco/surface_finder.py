@@ -95,7 +95,7 @@ class SurfaceFinder:
         # For each ray through the sensor's field of view, the tangents of its
         # horizontal and vertical angles from the direction the sensor looks in.
         grid = np.linspace(-1.0, 1.0, rays_per_side)
-        self._ray_tangents = np.array(
+        self._rays_in_fov = np.array(
             [(u * half_fov_tan[0], v * half_fov_tan[1]) for v in grid for u in grid]
         )
 
@@ -206,8 +206,8 @@ class SurfaceFinder:
         )
         # One ray per point of a grid over the field of view: the direction the
         # sensor looks in, tilted sideways and vertically by the ray's tangents.
-        sideways = self._ray_tangents[:, :1] * right
-        vertical = self._ray_tangents[:, 1:] * up
+        sideways = self._rays_in_fov[:, :1] * right
+        vertical = self._rays_in_fov[:, 1:] * up
         ray_directions = forward + sideways + vertical
         ray_directions /= np.linalg.norm(ray_directions, axis=1, keepdims=True)
         distances, normals, visible = self._cast(position, ray_directions, reach)
