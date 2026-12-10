@@ -518,7 +518,6 @@ class TouchSurfaceTest(unittest.TestCase):
             embodiment=embodiment,
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            rays_per_side=RAYS_PER_SIDE,
         )
 
         finder.touch_surface(distance)
@@ -878,7 +877,6 @@ class SurfaceInViewTest(unittest.TestCase):
             embodiment=MagicMock(),
             sensor_offset=ZERO_VECTOR,
             half_fov_tan=HALF_FOV_TAN,
-            rays_per_side=RAYS_PER_SIDE,
         )
         ray_normals = np.zeros((RAY_COUNT, 3))
         ray_normals[: len(normals)] = normals

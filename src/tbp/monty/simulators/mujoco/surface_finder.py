@@ -75,7 +75,6 @@ class SurfaceFinder:
         sensor_offset: VectorXYZ,
         half_fov_tan: tuple[float, float],
         search_range: float = 1.0,
-        rays_per_side: int = 5,
     ) -> None:
         """Initialize the finder.
 
@@ -85,8 +84,6 @@ class SurfaceFinder:
             half_fov_tan: Tangents of half the sensor's horizontal and vertical
                 fields of view.
             search_range: How far away a surface that is not in view is looked for.
-            rays_per_side: The sensor's field of view is sampled with a square
-                grid of this many rays per side.
         """
         self._embodiment = embodiment
         self._sensor_offset = np.array(sensor_offset, dtype=np.float64)
@@ -94,6 +91,7 @@ class SurfaceFinder:
 
         # For each ray through the sensor's field of view, the tangents of its
         # horizontal and vertical angles from the direction the sensor looks in.
+        rays_per_side = 5
         grid = np.linspace(-1.0, 1.0, rays_per_side)
         self._rays_in_fov = np.array(
             [(u * half_fov_tan[0], v * half_fov_tan[1]) for v in grid for u in grid]
