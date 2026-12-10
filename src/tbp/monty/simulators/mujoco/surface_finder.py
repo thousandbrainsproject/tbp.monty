@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, cast
 
 import mujoco
 import numpy as np
+import numpy.typing as npt
 
 from tbp.monty.geometry import Rotation
 
@@ -39,7 +40,7 @@ __all__ = ["SurfaceFinder"]
 logger = logging.getLogger(__name__)
 
 
-def fibonacci_sphere(n: int) -> np.ndarray:
+def fibonacci_sphere(n: int) -> npt.NDArray[np.float64]:
     """Return `n` unit vectors spread evenly over the sphere.
 
     Args:
@@ -132,13 +133,15 @@ class SurfaceFinder:
             point + normal * standoff_distance, self._look_along(mat, -normal)
         )
 
-    def _pose(self) -> tuple[np.ndarray, np.ndarray]:
+    def _pose(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Return the sensor position and the agent's rotation matrix."""
         mat = Rotation.from_quat(self._embodiment.rotation).as_matrix()
         position = np.array(self._embodiment.position, dtype=np.float64)
         return position + mat @ self._sensor_offset, mat
 
-    def _set_pose(self, sensor_position: np.ndarray, mat: np.ndarray) -> None:
+    def _set_pose(
+        self, sensor_position: npt.NDArray[np.float64], mat: npt.NDArray[np.float64]
+    ) -> None:
         position = sensor_position - mat @ self._sensor_offset
         self._embodiment.set_pose(
             cast("VectorXYZ", tuple(position)),
@@ -146,8 +149,11 @@ class SurfaceFinder:
         )
 
     def _cast(
-        self, origin: np.ndarray, directions: np.ndarray, cutoff: float
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        self,
+        origin: npt.NDArray[np.float64],
+        directions: npt.NDArray[np.float64],
+        cutoff: float,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
         """Cast rays from `origin`.
 
         Args:
@@ -190,8 +196,11 @@ class SurfaceFinder:
         return distances, normals, visible
 
     def _surface_in_view(
-        self, position: np.ndarray, mat: np.ndarray, reach: float
-    ) -> tuple[np.ndarray, np.ndarray] | None:
+        self,
+        position: npt.NDArray[np.float64],
+        mat: npt.NDArray[np.float64],
+        reach: float,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] | None:
         """Find the surface the sensor sees from `position`.
 
         Returns:
@@ -220,8 +229,8 @@ class SurfaceFinder:
         return position + directions[target] * distances[target], normal / length
 
     def _nearest_surface(
-        self, position: np.ndarray, mat: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray] | None:
+        self, position: npt.NDArray[np.float64], mat: npt.NDArray[np.float64]
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]] | None:
         """Find a surface that is not in view.
 
         Returns:
@@ -241,7 +250,9 @@ class SurfaceFinder:
         return position + directions[target] * distances[target], normals[target]
 
     @staticmethod
-    def _look_along(mat: np.ndarray, new_forward: np.ndarray) -> np.ndarray:
+    def _look_along(
+        mat: npt.NDArray[np.float64], new_forward: npt.NDArray[np.float64]
+    ) -> npt.NDArray[np.float64]:
         """Rotate `mat` as little as possible so that its -Z axis is `new_forward`.
 
         Returns:
