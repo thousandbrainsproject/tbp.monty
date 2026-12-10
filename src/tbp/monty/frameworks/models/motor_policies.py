@@ -1085,6 +1085,7 @@ class SurfacePolicy(InformedPolicy):
         self,
         alpha,
         desired_object_distance: float,
+        slide_distance: float = 0.004,
         **kwargs,
     ) -> None:
         """Initialize policy.
@@ -1094,11 +1095,14 @@ class SurfacePolicy(InformedPolicy):
                 same as the last step or totally random? 0~same as before, 1~random walk
             desired_object_distance: Distance to maintain from the surface; used for
                 touch_object, move-forward, and jumping to a goal.
+            slide_distance: How far to slide along the surface in one step. The
+                slide is shortened near the edge of the object.
             **kwargs: ?
         """
         super().__init__(**kwargs)
         self.alpha = alpha
         self.desired_object_distance = desired_object_distance
+        self.slide_distance = slide_distance
 
         self._telemetry = SurfacePolicyTelemetry()
 
@@ -1167,21 +1171,15 @@ class SurfacePolicy(InformedPolicy):
                 agent_id=self.agent_id, surface_distance=self.desired_object_distance
             )
         else:
-            move = self._move_tangentially(ctx, state, percept)
-            action = SlideAlongSurface(
-                agent_id=self.agent_id,
-                distance=move.distance,
-                direction=move.direction,
-                surface_distance=self.desired_object_distance,
-            )
+            action = self._slide_along_surface(ctx, state, percept)
 
         self.last_surface_policy_action = action
         return MotorPolicyResult(actions=[action], telemetry=self._telemetry)
 
-    def _move_tangentially(
+    def _slide_along_surface(
         self, ctx: RuntimeContext, state: MotorSystemState, percept: Message
-    ) -> MoveTangentially:
-        """Move tangentially along the object surface.
+    ) -> SlideAlongSurface:
+        """Slide along the object surface.
 
         Args:
             ctx: The runtime context.
@@ -1190,27 +1188,28 @@ class SurfacePolicy(InformedPolicy):
                 module.
 
         Returns:
-            MoveTangentially action.
+            SlideAlongSurface action.
         """
-        action = self.action_sampler.sample_move_tangentially(self.agent_id, ctx.rng)
+        distance = self.slide_distance
 
         # be careful if you're falling off the object!
         if percept.get_feature_by_name("object_coverage") < 0.2:
             # Scale the step size by how small the object coverage is
             # Reduces situations where e.g. change in sensor resolution causes agent
             # to fall off the object
-            action.distance = action.distance / (
-                4 / percept.get_feature_by_name("object_coverage")
-            )
-            logger.debug(f"Very close to edge so only moving by {action.distance}")
+            distance = distance / (4 / percept.get_feature_by_name("object_coverage"))
+            logger.debug(f"Very close to edge so only moving by {distance}")
 
         elif percept.get_feature_by_name("object_coverage") < 0.75:
-            action.distance = action.distance / 4
-            logger.debug(f"Near edge so only moving by {action.distance}")
+            distance = distance / 4
+            logger.debug(f"Near edge so only moving by {distance}")
 
-        action.direction = self.tangential_direction(ctx, state, percept)
-
-        return action
+        return SlideAlongSurface(
+            agent_id=self.agent_id,
+            distance=distance,
+            direction=self.tangential_direction(ctx, state, percept),
+            surface_distance=self.desired_object_distance,
+        )
 
     def tangential_direction(
         self,

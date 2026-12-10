@@ -26,8 +26,7 @@ experiment:
         policy_selector:
           policy:
             alpha: 0.0
-            action_sampler:
-              translation_distance: 0.05
+            slide_distance: 0.05
     environment:
       env_init_args:
         data_path: null

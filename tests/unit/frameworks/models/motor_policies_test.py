@@ -30,7 +30,6 @@ from tbp.monty.frameworks.actions.actions import (
     ActionJSONEncoder,
     LookDown,
     LookUp,
-    MoveTangentially,
     MoveToSurface,
     SetAgentPose,
     SetSensorRotation,
@@ -76,6 +75,14 @@ DESIRED_OBJECT_DISTANCE = 0.025
 MIN_OBJECT_COVERAGE = 0.1
 """Below this fraction of the patch on the object, the policy treats it as lost."""
 
+EDGE_OBJECT_COVERAGE = 0.2
+"""Below this fraction, the policy shortens its slide in proportion to coverage."""
+
+FULL_SLIDE_OBJECT_COVERAGE = 0.75
+"""From this fraction on, the policy slides the full distance."""
+
+slide_distances = st.floats(min_value=0.001, max_value=0.1)
+
 
 class SurfacePolicyTest(unittest.TestCase):
     @given(
@@ -84,11 +91,11 @@ class SurfacePolicyTest(unittest.TestCase):
         )
     )
     @patch(
-        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
     def test_returns_move_to_surface_given_object_not_in_view(
         self,
-        move_tangentially_mock: Mock,
+        slide_along_surface_mock: Mock,
         object_coverage: float,
     ) -> None:
         policy = SurfacePolicy(
@@ -108,7 +115,7 @@ class SurfacePolicyTest(unittest.TestCase):
             goal=None,
         )
 
-        move_tangentially_mock.assert_not_called()
+        slide_along_surface_mock.assert_not_called()
         self.assertEqual(
             [dict(action) for action in result.actions],
             [
@@ -122,11 +129,11 @@ class SurfacePolicyTest(unittest.TestCase):
 
     @given(object_coverage=st.floats(min_value=MIN_OBJECT_COVERAGE, max_value=1.0))
     @patch(
-        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
-    def test_returns_slide_along_surface_with_tangential_move_given_object_in_view(
+    def test_returns_slide_along_surface_given_object_in_view(
         self,
-        move_tangentially_mock: Mock,
+        slide_along_surface_mock: Mock,
         object_coverage: float,
     ) -> None:
         policy = SurfacePolicy(
@@ -137,11 +144,7 @@ class SurfacePolicyTest(unittest.TestCase):
         )
         percept = Mock()
         percept.get_feature_by_name.return_value = object_coverage
-        move_tangentially_mock.return_value = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=sentinel.slide_distance,
-            direction=sentinel.slide_direction,
-        )
+        slide_along_surface_mock.return_value = sentinel.slide_along_surface
 
         result = policy(
             ctx=sentinel.ctx,
@@ -151,30 +154,18 @@ class SurfacePolicyTest(unittest.TestCase):
             goal=None,
         )
 
-        move_tangentially_mock.assert_called_once_with(
+        slide_along_surface_mock.assert_called_once_with(
             sentinel.ctx, sentinel.state, percept
         )
-        self.assertEqual(
-            [dict(action) for action in result.actions],
-            [
-                dict(
-                    SlideAlongSurface(
-                        agent_id=AGENT_ID,
-                        distance=sentinel.slide_distance,
-                        direction=sentinel.slide_direction,
-                        surface_distance=DESIRED_OBJECT_DISTANCE,
-                    )
-                )
-            ],
-        )
+        self.assertEqual(result.actions, [sentinel.slide_along_surface])
 
     @given(object_coverage=st.floats(min_value=0.0, max_value=1.0))
     @patch(
-        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
     def test_returns_move_to_surface_once_after_successful_jump(
         self,
-        move_tangentially_mock: Mock,
+        slide_along_surface_mock: Mock,
         object_coverage: float,
     ) -> None:
         policy = SurfacePolicy(
@@ -187,11 +178,7 @@ class SurfacePolicyTest(unittest.TestCase):
         percept.get_feature_by_name.return_value = object_coverage
         on_surface_percept = Mock()
         on_surface_percept.get_feature_by_name.return_value = 1.0
-        move_tangentially_mock.return_value = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=sentinel.slide_distance,
-            direction=sentinel.slide_direction,
-        )
+        slide_along_surface_mock.return_value = sentinel.slide_along_surface
         policy._handle_successful_jump()
 
         after_jump = policy(
@@ -220,26 +207,16 @@ class SurfacePolicyTest(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            [dict(action) for action in after_moving_to_surface.actions],
-            [
-                dict(
-                    SlideAlongSurface(
-                        agent_id=AGENT_ID,
-                        distance=sentinel.slide_distance,
-                        direction=sentinel.slide_direction,
-                        surface_distance=DESIRED_OBJECT_DISTANCE,
-                    )
-                )
-            ],
+            after_moving_to_surface.actions, [sentinel.slide_along_surface]
         )
 
     @given(object_coverage=st.floats(min_value=0.0, max_value=1.0))
     @patch(
-        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._move_tangentially"
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy._slide_along_surface"
     )
     def test_keeps_returned_action_as_last_surface_policy_action(
         self,
-        move_tangentially_mock: Mock,
+        slide_along_surface_mock: Mock,
         object_coverage: float,
     ) -> None:
         policy = SurfacePolicy(
@@ -250,11 +227,7 @@ class SurfacePolicyTest(unittest.TestCase):
         )
         percept = Mock()
         percept.get_feature_by_name.return_value = object_coverage
-        move_tangentially_mock.return_value = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=sentinel.slide_distance,
-            direction=sentinel.slide_direction,
-        )
+        slide_along_surface_mock.return_value = sentinel.slide_along_surface
 
         result = policy(
             ctx=Mock(),
@@ -294,6 +267,151 @@ class SurfacePolicyTest(unittest.TestCase):
             sentinel.observations, sentinel.state, sentinel.goal
         )
         self.assertIs(result, sentinel.goal_driven_result)
+
+
+class SlideAlongSurfaceTest(unittest.TestCase):
+    @patch(
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy.tangential_direction"
+    )
+    def test_calls_tangential_direction(self, tangential_direction_mock: Mock) -> None:
+        policy = SurfacePolicy(
+            alpha=0.1,
+            desired_object_distance=DESIRED_OBJECT_DISTANCE,
+            action_sampler=Mock(),
+            agent_id=AGENT_ID,
+        )
+        percept = Mock()
+        percept.get_feature_by_name.return_value = 1.0
+        tangential_direction_mock.return_value = sentinel.direction
+
+        action = policy._slide_along_surface(sentinel.ctx, sentinel.state, percept)
+
+        tangential_direction_mock.assert_called_once_with(
+            sentinel.ctx, sentinel.state, percept
+        )
+        self.assertIs(action.direction, sentinel.direction)
+
+    @given(
+        slide_distance=slide_distances,
+        object_coverage=st.floats(min_value=FULL_SLIDE_OBJECT_COVERAGE, max_value=1.0),
+    )
+    @patch(
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy.tangential_direction"
+    )
+    def test_returns_slide_of_slide_distance_given_object_fills_view(
+        self,
+        tangential_direction_mock: Mock,
+        slide_distance: float,
+        object_coverage: float,
+    ) -> None:
+        policy = SurfacePolicy(
+            alpha=0.1,
+            desired_object_distance=DESIRED_OBJECT_DISTANCE,
+            slide_distance=slide_distance,
+            action_sampler=Mock(),
+            agent_id=AGENT_ID,
+        )
+        percept = Mock()
+        percept.get_feature_by_name.return_value = object_coverage
+        tangential_direction_mock.return_value = sentinel.direction
+
+        action = policy._slide_along_surface(Mock(), Mock(), percept)
+
+        self.assertEqual(
+            dict(action),
+            dict(
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=slide_distance,
+                    direction=sentinel.direction,
+                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                )
+            ),
+        )
+
+    @given(
+        slide_distance=slide_distances,
+        object_coverage=st.floats(
+            min_value=EDGE_OBJECT_COVERAGE,
+            max_value=FULL_SLIDE_OBJECT_COVERAGE,
+            exclude_max=True,
+        ),
+    )
+    @patch(
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy.tangential_direction"
+    )
+    def test_returns_slide_of_quarter_slide_distance_given_object_near_edge(
+        self,
+        tangential_direction_mock: Mock,
+        slide_distance: float,
+        object_coverage: float,
+    ) -> None:
+        policy = SurfacePolicy(
+            alpha=0.1,
+            desired_object_distance=DESIRED_OBJECT_DISTANCE,
+            slide_distance=slide_distance,
+            action_sampler=Mock(),
+            agent_id=AGENT_ID,
+        )
+        percept = Mock()
+        percept.get_feature_by_name.return_value = object_coverage
+        tangential_direction_mock.return_value = sentinel.direction
+
+        action = policy._slide_along_surface(Mock(), Mock(), percept)
+
+        self.assertEqual(
+            dict(action),
+            dict(
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=slide_distance / 4,
+                    direction=sentinel.direction,
+                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                )
+            ),
+        )
+
+    @given(
+        slide_distance=slide_distances,
+        object_coverage=st.floats(
+            min_value=MIN_OBJECT_COVERAGE,
+            max_value=EDGE_OBJECT_COVERAGE,
+            exclude_max=True,
+        ),
+    )
+    @patch(
+        "tbp.monty.frameworks.models.motor_policies.SurfacePolicy.tangential_direction"
+    )
+    def test_returns_slide_shortened_by_object_coverage_given_object_at_edge(
+        self,
+        tangential_direction_mock: Mock,
+        slide_distance: float,
+        object_coverage: float,
+    ) -> None:
+        policy = SurfacePolicy(
+            alpha=0.1,
+            desired_object_distance=DESIRED_OBJECT_DISTANCE,
+            slide_distance=slide_distance,
+            action_sampler=Mock(),
+            agent_id=AGENT_ID,
+        )
+        percept = Mock()
+        percept.get_feature_by_name.return_value = object_coverage
+        tangential_direction_mock.return_value = sentinel.direction
+
+        action = policy._slide_along_surface(Mock(), Mock(), percept)
+
+        self.assertEqual(
+            dict(action),
+            dict(
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=slide_distance / (4 / object_coverage),
+                    direction=sentinel.direction,
+                    surface_distance=DESIRED_OBJECT_DISTANCE,
+                )
+            ),
+        )
 
 
 class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
