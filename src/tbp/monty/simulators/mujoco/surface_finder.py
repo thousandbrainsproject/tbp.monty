@@ -60,6 +60,14 @@ def fibonacci_sphere(n: int) -> npt.NDArray[np.float64]:
 _SEARCH_DIRECTIONS = fibonacci_sphere(6000)
 """Where to look for a surface that is not in view; about 2.6 degrees apart."""
 
+_MIN_MEAN_NORMAL_LENGTH = 1e-9
+"""A mean of unit normals shorter than this has no usable direction: the normals
+cancelled out, as those of two walls facing each other do."""
+
+_MIN_TURN_AXIS_LENGTH = 1e-12
+"""The cross product of two unit vectors is shorter than this when they are
+parallel or opposite, and then it does not give an axis to turn about."""
+
 
 class SurfaceFinder:
     """Seats a sensor on a surface using ray casts.
@@ -214,7 +222,7 @@ class SurfaceFinder:
 
         normal = normals[visible].mean(axis=0)
         length = np.linalg.norm(normal)
-        if length < 1e-9:
+        if length < _MIN_MEAN_NORMAL_LENGTH:
             return None
 
         center = len(ray_directions) // 2
@@ -269,7 +277,7 @@ class SurfaceFinder:
         turn_axis = np.cross(forward, new_forward)
         sin_turn = np.linalg.norm(turn_axis)
         cos_turn = float(np.clip(np.dot(forward, new_forward), -1.0, 1.0))
-        if sin_turn < 1e-12:
+        if sin_turn < _MIN_TURN_AXIS_LENGTH:
             if cos_turn > 0:
                 # Already facing that way.
                 return rotation_matrix
