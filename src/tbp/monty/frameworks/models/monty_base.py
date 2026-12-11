@@ -384,6 +384,36 @@ class MontyBase(Monty):
         ):
             lm.receive_votes([votes_per_lm[j] for j in sender_idxs])
 
+    def learning_modules_message(self, ctx: RuntimeContext) -> None:
+        self._lm_contexts.clear()
+        self._lm_percepts.clear()
+        self._lm_votes.clear()
+        self._lm_goals.clear()
+        self._lm_regions.clear()
+        for lm in self.learning_modules:
+            (contexts, percept, votes, goals, region) = lm.message(ctx)
+            for input_channel, context in contexts:
+                # point-to-point messages are keyed (sender_id, receiver_id)
+                self._lm_contexts[(lm.learning_module_id, input_channel)] = context
+
+            if percept is not None and percept.pass_message:
+                # single broadcast message keyed by sender_id
+                self._lm_percepts[lm.learning_module_id] = percept
+
+            # TODO: Fix voting, currently there is no common voting message format
+            #       Since a vote can be an empty set, need is not None check here
+            #       instead of `if votes:`.
+            if votes is not None:
+                # multiple broadcast messages keyed by sender_id
+                # TODO: this should probably be point-to-point?
+                self._lm_votes[lm.learning_module_id] = votes
+
+            if goals:
+                # multiple broadcast messages keyed by sender_id
+                self._lm_goals[lm.learning_module_id] = goals
+
+            self._lm_regions[lm.learning_module_id] = region
+
     def step_motor_system(
         self,
         ctx: RuntimeContext,
