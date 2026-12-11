@@ -20,9 +20,6 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPitch,
     SetAgentPose,
     SetSensorPitch,
@@ -90,7 +87,6 @@ class ConstantSampler(ActionSampler):
         self,
         absolute_degrees: float = 0.0,
         actions: list[type[Action]] | None = None,
-        direction: VectorXYZ | None = None,
         location: VectorXYZ | None = None,
         rotation_degrees: float = 5.0,
         rotation_quat: QuaternionWXYZ | None = None,
@@ -98,7 +94,6 @@ class ConstantSampler(ActionSampler):
     ) -> None:
         super().__init__(actions=actions)
         self.absolute_degrees = absolute_degrees
-        self.direction = direction if direction is not None else (0.0, 0.0, 0.0)
         self.location = location if location is not None else (0.0, 0.0, 0.0)
         self.rotation_degrees = rotation_degrees
         self.rotation_quat = rotation_quat if rotation_quat is not None else qt.one
@@ -112,41 +107,6 @@ class ConstantSampler(ActionSampler):
 
     def sample_move_forward(self, agent_id: AgentID, rng: RandomState) -> MoveForward:  # noqa: ARG002
         return MoveForward(agent_id=agent_id, distance=self.translation_distance)
-
-    def sample_move_tangentially(
-        self,
-        agent_id: AgentID,
-        rng: RandomState,  # noqa: ARG002
-    ) -> MoveTangentially:
-        return MoveTangentially(
-            agent_id=agent_id,
-            distance=self.translation_distance,
-            direction=self.direction,
-        )
-
-    def sample_orient_horizontal(
-        self,
-        agent_id: AgentID,
-        rng: RandomState,  # noqa: ARG002
-    ) -> OrientHorizontal:
-        return OrientHorizontal(
-            agent_id=agent_id,
-            rotation_degrees=self.rotation_degrees,
-            left_distance=self.translation_distance,
-            forward_distance=self.translation_distance,
-        )
-
-    def sample_orient_vertical(
-        self,
-        agent_id: AgentID,
-        rng: RandomState,  # noqa: ARG002
-    ) -> OrientVertical:
-        return OrientVertical(
-            agent_id=agent_id,
-            rotation_degrees=self.rotation_degrees,
-            down_distance=self.translation_distance,
-            forward_distance=self.translation_distance,
-        )
 
     def sample_set_agent_pitch(
         self,
@@ -255,51 +215,6 @@ class UniformlyDistributedSampler(ActionSampler):
     def sample_move_forward(self, agent_id: AgentID, rng: RandomState) -> MoveForward:
         distance = rng.uniform(low=self.min_translation, high=self.max_translation)
         return MoveForward(agent_id=agent_id, distance=distance)
-
-    def sample_move_tangentially(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> MoveTangentially:
-        distance = rng.uniform(low=self.min_translation, high=self.max_translation)
-        direction = self._random_vector_xyz(rng)
-        return MoveTangentially(
-            agent_id=agent_id,
-            distance=distance,
-            direction=direction,
-        )
-
-    def sample_orient_horizontal(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> OrientHorizontal:
-        rotation_degrees = rng.uniform(
-            low=self.min_rotation_degrees, high=self.max_rotation_degrees
-        )
-        left_distance = rng.uniform(low=self.min_translation, high=self.max_translation)
-        forward_distance = rng.uniform(
-            low=self.min_translation, high=self.max_translation
-        )
-        return OrientHorizontal(
-            agent_id=agent_id,
-            rotation_degrees=rotation_degrees,
-            left_distance=left_distance,
-            forward_distance=forward_distance,
-        )
-
-    def sample_orient_vertical(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> OrientVertical:
-        rotation_degrees = rng.uniform(
-            low=self.min_rotation_degrees, high=self.max_rotation_degrees
-        )
-        down_distance = rng.uniform(low=self.min_translation, high=self.max_translation)
-        forward_distance = rng.uniform(
-            low=self.min_translation, high=self.max_translation
-        )
-        return OrientVertical(
-            agent_id=agent_id,
-            rotation_degrees=rotation_degrees,
-            down_distance=down_distance,
-            forward_distance=forward_distance,
-        )
 
     def sample_set_agent_pitch(
         self, agent_id: AgentID, rng: RandomState

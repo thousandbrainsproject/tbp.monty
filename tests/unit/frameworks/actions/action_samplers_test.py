@@ -154,7 +154,6 @@ class ConstantSamplerTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.absolute_degrees = 45.0
-        self.direction: VectorXYZ = (1.0, 2.0, 3.0)
         self.location: VectorXYZ = (4.0, 5.0, 6.0)
         self.rng = RandomState(RNG_SEED)
         self.rotation_degrees = 4.0
@@ -162,7 +161,6 @@ class ConstantSamplerTest(unittest.TestCase):
         self.translation_distance = 0.02
         self.sampler = ConstantSampler(
             absolute_degrees=self.absolute_degrees,
-            direction=self.direction,
             location=self.location,
             rotation_quat=self.rotation_quat,
             rotation_degrees=self.rotation_degrees,
@@ -194,49 +192,6 @@ class ConstantSamplerTest(unittest.TestCase):
         action2 = self.sampler.sample_move_forward(AGENT_ID_2, self.rng)
         self.assertTrue(
             action1.distance == action2.distance == self.translation_distance
-        )
-
-    def test_samples_move_tangentially_with_constant_params(self) -> None:
-        action1 = self.sampler.sample_move_tangentially(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_move_tangentially(AGENT_ID_2, self.rng)
-        self.assertTrue(
-            action1.distance == action2.distance == self.translation_distance
-        )
-        self.assertEqual(action1.direction, self.direction)
-        self.assertEqual(action2.direction, self.direction)
-
-    def test_samples_orient_horizontal_with_constant_params(self) -> None:
-        action1 = self.sampler.sample_orient_horizontal(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_orient_horizontal(AGENT_ID_2, self.rng)
-        self.assertTrue(
-            action1.rotation_degrees
-            == action2.rotation_degrees
-            == self.rotation_degrees
-        )
-        self.assertTrue(
-            action1.left_distance == action2.left_distance == self.translation_distance
-        )
-        self.assertTrue(
-            action1.forward_distance
-            == action2.forward_distance
-            == self.translation_distance
-        )
-
-    def test_samples_orient_vertical_with_constant_params(self) -> None:
-        action1 = self.sampler.sample_orient_vertical(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_orient_vertical(AGENT_ID_2, self.rng)
-        self.assertTrue(
-            action1.rotation_degrees
-            == action2.rotation_degrees
-            == self.rotation_degrees
-        )
-        self.assertTrue(
-            action1.down_distance == action2.down_distance == self.translation_distance
-        )
-        self.assertTrue(
-            action1.forward_distance
-            == action2.forward_distance
-            == self.translation_distance
         )
 
     def test_samples_set_agent_pitch_with_constant_params(self) -> None:
@@ -352,55 +307,6 @@ class UniformlyDistributedSamplerTest(unittest.TestCase):
         for action in [action1, action2]:
             self.assertTrue(
                 self.min_translation <= action.distance <= self.max_translation
-            )
-
-    def test_samples_move_tangentially_with_sampled_params(self) -> None:
-        action1 = self.sampler.sample_move_tangentially(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_move_tangentially(AGENT_ID_2, self.rng)
-        self.assertNotAlmostEqual(action1.distance, action2.distance)
-        for i in range(3):
-            self.assertNotAlmostEqual(action1.direction[i], action2.direction[i])
-        for action in [action1, action2]:
-            self.assertTrue(
-                self.min_translation <= action.distance <= self.max_translation
-            )
-
-    def test_samples_orient_horizontal_with_sample_params(self) -> None:
-        action1 = self.sampler.sample_orient_horizontal(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_orient_horizontal(AGENT_ID_2, self.rng)
-        self.assertNotAlmostEqual(action1.rotation_degrees, action2.rotation_degrees)
-        self.assertNotAlmostEqual(action1.left_distance, action2.left_distance)
-        self.assertNotAlmostEqual(action1.forward_distance, action2.forward_distance)
-        for action in [action1, action2]:
-            self.assertTrue(
-                self.min_rotation_degrees
-                <= action.rotation_degrees
-                <= self.max_rotation_degrees
-            )
-            self.assertTrue(
-                self.min_translation <= action.left_distance <= self.max_translation
-            )
-            self.assertTrue(
-                self.min_translation <= action.forward_distance <= self.max_translation
-            )
-
-    def test_samples_orient_vertical_with_sample_params(self) -> None:
-        action1 = self.sampler.sample_orient_vertical(AGENT_ID_1, self.rng)
-        action2 = self.sampler.sample_orient_vertical(AGENT_ID_2, self.rng)
-        self.assertNotAlmostEqual(action1.rotation_degrees, action2.rotation_degrees)
-        self.assertNotAlmostEqual(action1.down_distance, action2.down_distance)
-        self.assertNotAlmostEqual(action1.forward_distance, action2.forward_distance)
-        for action in [action1, action2]:
-            self.assertTrue(
-                self.min_rotation_degrees
-                <= action.rotation_degrees
-                <= self.max_rotation_degrees
-            )
-            self.assertTrue(
-                self.min_translation <= action.down_distance <= self.max_translation
-            )
-            self.assertTrue(
-                self.min_translation <= action.forward_distance <= self.max_translation
             )
 
     def test_samples_set_agent_pitch_with_sample_params(self) -> None:

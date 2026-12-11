@@ -10,7 +10,7 @@
 
 import unittest
 
-from tbp.monty.frameworks.actions.actions import MoveTangentially
+from tbp.monty.frameworks.actions.actions import SlideAlongSurface
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.utils.plot_utils_dev import get_action_name
 
@@ -45,8 +45,11 @@ class GetActionNameTest(unittest.TestCase):
 
     def test_not_match_step_action_name(self) -> None:
         actions = [
-            MoveTangentially(
-                agent_id=AgentID("agent_id_0"), distance=13, direction=(1, 2, 3)
+            SlideAlongSurface(
+                agent_id=AgentID("agent_id_0"),
+                distance=13,
+                direction=(1, 2, 3),
+                standoff_distance=4,
             )
         ]
         name = get_action_name(
@@ -55,4 +58,7 @@ class GetActionNameTest(unittest.TestCase):
             is_match_step=False,
             obs_on_object=False,
         )
-        self.assertEqual(name, "move_tangentially - distance:13,direction:(1, 2, 3)")
+        self.assertEqual(
+            name,
+            "slide_along_surface - distance:13,direction:(1, 2, 3),standoff_distance:4",
+        )

@@ -45,7 +45,8 @@ class Message:
         non_morphological_features: dictionary of non-morphological features.
         confidence: message confidence. In range [0,1].
         pass_message: boolean indicating whether the message should be delivered to
-            the receiver (as opposed to withheld, e.g. on motor-only steps).
+            the receiver (as opposed to withheld, e.g. while a learning module has
+            not recognized an object).
         sender_id: string identifying the sender of the message.
         sender_type: string identifying the type of sender. Can be "SM" or "LM".
         process_features_in_lm: boolean indicating whether the receiving learning

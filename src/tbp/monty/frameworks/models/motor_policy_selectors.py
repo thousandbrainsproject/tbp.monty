@@ -16,7 +16,6 @@ from tbp.monty.cmp import Goal, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.motor_system import (
     ExperimentMotorPolicySelector,
-    ExperimentMotorSystem,
 )
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_policies import (
@@ -94,9 +93,6 @@ class SinglePolicySelector(MotorPolicySelector):
         # TODO: Get rid of this once we have another path for telemetry.
         self._selected_goals: list[Goal | None] = []
 
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        self._policy.fixme_provide_motor_system(motor_system)
-
     def reset(self) -> None:
         self._policy.reset()
         self._selected_goals = []
@@ -138,11 +134,6 @@ class DistantPolicySelector(MotorPolicySelector):
         # telemetry
         self._selected_policies: list[MotorPolicy] = []
         self._selected_goals: list[Goal | None] = []
-
-    def fixme_provide_motor_system(self, motor_system: ExperimentMotorSystem) -> None:
-        self._jump_to_goal.fixme_provide_motor_system(motor_system)
-        self._look_at_goal.fixme_provide_motor_system(motor_system)
-        self._default.fixme_provide_motor_system(motor_system)
 
     def reset(self) -> None:
         self._jump_to_goal.reset()

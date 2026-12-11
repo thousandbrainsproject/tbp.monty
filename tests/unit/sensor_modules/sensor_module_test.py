@@ -39,7 +39,6 @@ class SensorModuleTest(unittest.TestCase):
         self.assertEqual(
             transform_ctx.sensor_state.rotation, expected_ctx.sensor_state.rotation
         )
-        self.assertIs(transform_ctx.motor_only_step, expected_ctx.motor_only_step)
         self.assertIs(
             transform_ctx.suppress_runtime_errors, expected_ctx.suppress_runtime_errors
         )
@@ -138,7 +137,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )
@@ -160,7 +158,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )
@@ -197,7 +194,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )
@@ -237,7 +233,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )
@@ -277,7 +272,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )
@@ -317,7 +311,6 @@ class SensorModuleTest(unittest.TestCase):
                 rng=ctx.rng,
                 agent_state=self._state,
                 sensor_state=self._default_sensor_state,
-                motor_only_step=False,
                 suppress_runtime_errors=ctx.suppress_runtime_errors,
             ),
         )

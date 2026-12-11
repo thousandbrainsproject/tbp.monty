@@ -33,11 +33,10 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -272,7 +271,7 @@ class AdvancedPolicyTest(unittest.TestCase):
         can move a surface agent to touch the object before beginning the experiment.
 
         In this basic version, the object is a bit too far away, and so the agent
-        moves forward
+        is moved up to its surface
         """
         agent_id = self.surf_poor_initial_view_cfg.experiment.config.monty_config[
             "motor_system_config"
@@ -390,52 +389,6 @@ class AdvancedPolicyTest(unittest.TestCase):
                             -stored_action.distance,
                             should_have_moved_back,
                         )
-                    elif isinstance(stored_action, MoveTangentially):
-                        assert isinstance(last_action, MoveTangentially)
-                        self.assertEqual(
-                            last_action.distance,
-                            -stored_action.distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.direction,
-                            stored_action.direction,
-                            should_have_moved_back,
-                        )
-                    elif isinstance(stored_action, OrientHorizontal):
-                        assert isinstance(last_action, OrientHorizontal)
-                        self.assertEqual(
-                            last_action.rotation_degrees,
-                            -stored_action.rotation_degrees,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.left_distance,
-                            -stored_action.left_distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.forward_distance,
-                            -stored_action.forward_distance,
-                            should_have_moved_back,
-                        )
-                    elif isinstance(stored_action, OrientVertical):
-                        assert isinstance(last_action, OrientVertical)
-                        self.assertEqual(
-                            last_action.rotation_degrees,
-                            -stored_action.rotation_degrees,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.down_distance,
-                            -stored_action.down_distance,
-                            should_have_moved_back,
-                        )
-                        self.assertEqual(
-                            last_action.forward_distance,
-                            -stored_action.forward_distance,
-                            should_have_moved_back,
-                        )
                     assert exp.model.learning_modules[
                         0
                     ].buffer.get_last_obs_processed(), "Should be back on object"
@@ -444,13 +397,16 @@ class AdvancedPolicyTest(unittest.TestCase):
                 step += 1
 
     def test_surface_policy_moves_back_to_object(self) -> None:
-        """Test ability of surface agent to move back to an object.
+        """Test ability of surface agent to stay on an object it moves off of.
 
-        Test that the standard surface-agent policy correctly moves back to the
-        object after falling off.
+        Uses an action policy with high-stickiness, and steps that are large
+        compared to the cube, so that we are guaranteed to move past the cube's
+        edges.
 
-        Uses an action policy with high-stickiness, so that we are guaranteed to move
-        off of the cube.
+        The environment seats the sensor back on the object as part of the same
+        `SlideAlongSurface` action that moved it off, so every observation after
+        the first `TouchSurface` is on the object and goes to the learning module,
+        while the agent works its way around to the opposite face of the cube.
         """
         exp = instantiate_experiment(self.surf_fixed_action_cfg.experiment)
         with exp:
@@ -461,134 +417,38 @@ class AdvancedPolicyTest(unittest.TestCase):
             # Only do a single episode
             exp.pre_episode()
 
-            # Take several steps in a fixed direction until we fall off the object, then
-            # ensure we get back on to it
-            step = 0
             ctx = RuntimeContext(rng=exp.rng)
             actions: list[Action] = []
-            while True:
+            forward_axes = []
+            # Enough steps of 5 cm to go once around the 20 cm cube.
+            for step in range(20):
                 observations, proprioceptive_state = exp.env_interface.step(actions)
                 actions = exp.model.step(ctx, observations, proprioceptive_state)
 
-                #  Step | Action           | Motor-only? | Processed? | Source
-                # ------|------------------|-------------|------------|-------------
-                # start too close to object (MoveForward negative distance)
-                #  1    | MoveForward      | True        | False      | touch_object
-                # correct distance to object
-                #  2    | OrientHorizontal | True        | False      | get_next_action
-                #  3    | OrientVertical   | False       | True       | get_next_action
-                #  4    | MoveTangentially | True        | False      | get_next_action
-                #  5    | MoveForward      | True        | False      | get_next_action
-                #  6    | OrientHorizontal | True        | False      | get_next_action
-                #  7    | OrientVertical   | False       | True       | get_next_action
-                #  8    | MoveTangentially | True        | False      | get_next_action
-                #  9    | MoveForward      | True        | False      | get_next_action
-                #  10   | OrientHorizontal | True        | False      | get_next_action
-                #  11   | OrientVertical   | False       | True       | get_next_action
-                #  12   | MoveTangentially | True        | False      | get_next_action
-                # falls off object
-                #  13   | OrientHorizontal | True        | False      | touch_object
-                #  14   | OrientHorizontal | True        | False      | touch_object
-                #  15   | OrientHorizontal | True        | False      | touch_object
-                #  16   | OrientHorizontal | True        | False      | touch_object
-                #  17   | OrientHorizontal | True        | False      | touch_object
-                #  18   | OrientHorizontal | True        | False      | touch_object
-                #  19   | OrientHorizontal | True        | False      | touch_object
-                #  20   | OrientHorizontal | True        | False      | touch_object
-                #  21   | OrientHorizontal | True        | False      | touch_object
-                #  22   | OrientHorizontal | True        | False      | touch_object
-                #  23   | OrientHorizontal | True        | False      | touch_object
-                #  24   | OrientHorizontal | True        | False      | touch_object
-                #  25   | OrientVertical   | True        | False      | touch_object
-                #  26   | MoveForward      | True        | False      | touch_object
-                # back on object
-                #  27   | MoveForward      | True        | False      | get_next_action
-                #  28   | OrientHorizontal | True        | False      | get_next_action
-                #  29   | OrientVertical   | False       | True       | get_next_action
-                #  30   | MoveTangentially | True        | False      | get_next_action
-                # falls off object
-                #  31   | OrientHorizontal | True        | False      | touch_object
-                #  32   | OrientHorizontal | True        | False      | touch_object
-                #  33   | OrientHorizontal | True        | False      | touch_object
-                #  34   | OrientHorizontal | True        | False      | touch_object
-                #  35   | OrientHorizontal | True        | False      | touch_object
-                #  36   | OrientHorizontal | True        | False      | touch_object
-                #  37   | OrientHorizontal | True        | False      | touch_object
-                #  38   | OrientHorizontal | True        | False      | touch_object
-                #  39   | OrientHorizontal | True        | False      | touch_object
-                #  40   | OrientHorizontal | True        | False      | touch_object
-                #  41   | OrientHorizontal | True        | False      | touch_object
-                #  42   | OrientHorizontal | True        | False      | touch_object
-                #  43   | OrientVertical   | True        | False      | touch_object
-                #  44   | MoveForward      | True        | False      | touch_object
-                # back on object
-                #  45   | MoveForward      | True        | False      | get_next_action
-                #  46   | OrientHorizontal | True        | False      | get_next_action
-                #  47   | OrientVertical   | False       | True       | get_next_action
-                #  48   | MoveTangentially | True        | False      | get_next_action
-                # falls off object
-                #  49   | OrientHorizontal | True        | False      | touch_object
-                #  50   | OrientHorizontal | True        | False      | touch_object
-                #  51   | OrientHorizontal | True        | False      | touch_object
-                #  52   | OrientHorizontal | True        | False      | touch_object
-                #  53   | OrientHorizontal | True        | False      | touch_object
-                #  54   | OrientHorizontal | True        | False      | touch_object
-                #  56   | OrientHorizontal | True        | False      | touch_object
-                #  57   | OrientHorizontal | True        | False      | touch_object
-                #  58   | OrientHorizontal | True        | False      | touch_object
-                #  59   | OrientHorizontal | True        | False      | touch_object
-                #  60   | OrientHorizontal | True        | False      | touch_object
-                #  61   | OrientVertical   | True        | False      | touch_object
-                #  62   | MoveForward      | True        | False      | touch_object
-                # back on object
-                #  63   | MoveForward      | True        | False      | get_next_action
-                #  64   | OrientHorizontal | True        | False      | get_next_action
-                #  65   | OrientVertical   | False       | True       | get_next_action
-                #  66   | MoveTangentially | True        | False      | get_next_action
-                # falls off object
-                #  67   | OrientHorizontal | True        | False      | touch_object
+                assert all(
+                    isinstance(action, (TouchSurface, SlideAlongSurface))
+                    for action in actions
+                ), f"Surface policy should only move to or along the surface: {step}"
+                if step == 0:
+                    # The agent has not acted yet.
+                    continue
 
-                # Motor-only touch_object steps
-                if (
-                    13 <= step <= 26
-                    or 31 <= step <= 44
-                    or 49 <= step <= 62
-                    or step == 67
-                ):
-                    assert not exp.model.learning_modules[
-                        0
-                    ].buffer.get_last_obs_processed(), (
-                        f"Should be off object, motor-only step: {step}"
+                percept = exp.model.sensor_module_outputs[0]
+                assert percept is not None
+                assert percept.get_on_object(), f"Should be on object, step: {step}"
+                assert exp.model.learning_modules[0].buffer.get_last_obs_processed(), (
+                    f"Should be on object, sending data to LM: {step}"
+                )
+                agent_rot = Rotation.from_quat(
+                    qt.as_float_array(
+                        proprioceptive_state[AgentID("agent_id_0")].rotation
                     )
-                if step == 67:
-                    break  # Finish test
+                )
+                forward_axes.append(agent_rot.apply([0, 0, -1]))
 
-                # First two on-object steps are always MoveForward & OrientHorizontal
-                # motor-only steps
-                if step in [27, 28, 45, 46, 63, 64]:
-                    assert not exp.model.learning_modules[
-                        0
-                    ].buffer.get_last_obs_processed(), (
-                        f"Should be on object, motor-only step: {step}"
-                    )
-
-                # Third on-object steps are always OrientVertical that send data to LM
-                if step in [29, 47, 65]:
-                    assert exp.model.learning_modules[
-                        0
-                    ].buffer.get_last_obs_processed(), (
-                        f"Should be on object, sending data to LM: {step}"
-                    )
-
-                # Fourth on-object steps are always MoveTangentially motor-only steps
-                if step in [30, 48, 66]:
-                    assert not exp.model.learning_modules[
-                        0
-                    ].buffer.get_last_obs_processed(), (
-                        f"Should be on object, motor-only step: {step}"
-                    )
-
-                step += 1
+            assert np.min(np.array(forward_axes) @ forward_axes[0]) < -0.9, (
+                "Agent should have moved around the cube to its opposite face"
+            )
 
     def test_surface_policy_orientation(self) -> None:
         """Test ability of surface agent to orient to a surface normal.

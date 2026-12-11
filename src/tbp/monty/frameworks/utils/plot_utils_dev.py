@@ -133,7 +133,7 @@ def get_action_name(
 
     e.g.:
 
-        "move_tangentially - distance:13,direction:[1, 2, 3]"
+        "slide_along_surface - distance:13,direction:[1, 2, 3],standoff_distance:4"
 
     Args:
         action_stats: Action statistics.
@@ -567,7 +567,6 @@ def plot_evidence_at_step(
     view_finder="SM_1",
     input_feature_channel="patch",
     current_evidence_update_threshold=-1,
-    is_surface_sensor=False,
     is_2d_image_movement=False,
     save_fig=False,
     save_path="./",
@@ -588,8 +587,6 @@ def plot_evidence_at_step(
         input_feature_channel: Input feature channel. Defaults to "patch".
         current_evidence_update_threshold: Threshold at which the alpha value
             should be 0.5 instead of 1. Defaults to -1.
-        is_surface_sensor: Whether the sensor module is a surface sensor.
-            Defaults to False.
         is_2d_image_movement: Whether the movement is in 2D image space.
             Defaults to False.
         save_fig: Whether to save the plot at save_path. Defaults to False.
@@ -633,17 +630,13 @@ def plot_evidence_at_step(
     ax.set_aspect("equal")
     plt.title("displacments \n+ pose feature")
     plt.suptitle(f"Step {step}", fontsize=20)
-    if is_surface_sensor:
-        sm_step = step * 4 + 3  # get observation after 3 corrective movements
-    else:
-        sm_step = step
-    if "rgba" in view_finder_obs[sm_step]:
+    if "rgba" in view_finder_obs[step]:
         obs_key = "rgba"
     else:
         obs_key = "depth"
     ax = plt.subplot(2, 4, 2)
-    view_finder_image = view_finder_obs[sm_step][obs_key]
-    patch_image = sm_stats["raw_observations"][sm_step][obs_key]
+    view_finder_image = view_finder_obs[step][obs_key]
+    patch_image = sm_stats["raw_observations"][step][obs_key]
     if is_2d_image_movement:
         center_pixel_id = np.array(sm_stats["raw_observations"][step]["pixel_loc"])
         patch_size = np.array(patch_image).shape[0]
@@ -843,9 +836,8 @@ class PolicyPlot:
         data-structure of interest.
 
         In general, we focus on visualizing steps associated with exploring the object
-        (e.g., tangential steps for the surface agent), ignoring "corrective" steps such
-        as moving back onto the object or reorienting the surface agent to be normal to
-        the surface.
+        (e.g., slides along the surface for the surface agent), ignoring steps that
+        only put the surface agent back on the object.
         """
         # Get the list of all observation locations, i.e. all observations experienced
         # by the sensory module; this will be a superset of locations experienced
@@ -866,8 +858,8 @@ class PolicyPlot:
         )
 
         # Get the a boolean mask of the observations that were associated with
-        # tangential movements (i.e. meaningfully exploratory rather than corrective
-        # movements)
+        # tangential movements (i.e. meaningfully exploratory, rather than only
+        # touching the surface)
         self.tangential_steps_mask = []
         if self.agent_type == "surface":
             for actions_state_pair in self.detailed_stats[str(self.episode)][
@@ -875,7 +867,7 @@ class PolicyPlot:
             ]["action_sequence"]:
                 actions = actions_state_pair[0]
                 is_tangential_step = any(
-                    "move_tangentially" in action["name"] for action in actions
+                    "slide_along_surface" in action["name"] for action in actions
                 )
                 self.tangential_steps_mask.append(is_tangential_step)
             self.tangential_steps_mask = np.array(self.tangential_steps_mask)

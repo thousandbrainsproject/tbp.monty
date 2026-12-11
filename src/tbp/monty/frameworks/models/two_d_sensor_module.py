@@ -169,15 +169,12 @@ class TwoDSensorModule(SensorModule):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> Message:
         """Turn raw observations into dict of features at location.
 
         Args:
             ctx: The runtime context.
             observation: Raw observations.
-            motor_only_step: If True, mark the resulting Message as not to be
-                passed to an LM.
 
         Returns:
             Message with features and morphological features. Noise may be added.
@@ -209,9 +206,6 @@ class TwoDSensorModule(SensorModule):
                 )
 
         observed_state = self._message_noise(observed_state, rng=ctx.rng)
-
-        if motor_only_step:
-            observed_state.pass_message = False
 
         observed_state = self._update_2d_position_and_displacement(
             observed_state, curvature_pose_vectors, true_surface_normal

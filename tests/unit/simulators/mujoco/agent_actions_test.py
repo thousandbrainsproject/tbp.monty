@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
-from typing import ClassVar, Concatenate, ParamSpec, Self, cast
+from typing import Any, ClassVar, Concatenate, ParamSpec, Self
 from unittest import TestCase
+from unittest.mock import MagicMock, patch, sentinel
 
 import hypothesis.strategies as st
 import numpy as np
-import numpy.typing as npt
 import pytest
 import quaternion as qt
 from hypothesis import example, given, settings
@@ -26,26 +26,27 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
 from tbp.monty.frameworks.agents import AgentID
-from tbp.monty.frameworks.sensors import SensorConfig, SensorID
+from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import (
     DEFAULT_TOLERANCE,
-    IDENTITY_QUATERNION,
-    ZERO_VECTOR,
     QuaternionWXYZ,
     VectorXYZ,
 )
 from tbp.monty.simulators.mujoco import MuJoCoSimulator
-from tbp.monty.simulators.mujoco.agents import Axis, DistantAgent, SurfaceAgent
+from tbp.monty.simulators.mujoco.agents import (
+    DEFAULT_CAMERA_FOVH,
+    DistantAgent,
+    SurfaceAgent,
+)
 from tbp.monty.simulators.mujoco.simulator import (
     DEFAULT_RESOLUTION,
     ActuateMethodMissing,
@@ -103,7 +104,7 @@ def skip_on_missing_actuate() -> Generator[None]:
 def agent_test_name(
     cls: type,
     num: int,  # noqa: ARG001
-    params_dict: dict[str, type],
+    params_dict: dict[str, Any],
 ) -> str:
     """Function used by `parameterized_class` to determine the class name for the test.
 
@@ -118,46 +119,14 @@ def agent_test_name(
     return f"{agent_name}{cls.__name__}"
 
 
-def orient_horizontal_position(
-    left: float = 0.0, forward: float = 0.0, theta: float = 0.0
-) -> npt.NDArray[np.float64]:
-    """Helper to calculate position after an OrientHorizontal action.
-
-    Starts from the origin looking down the negative-Z axis.
-
-    Returns:
-        position after the OrientHorizontal action.
-    """
-    # The action results in a move left, then a yaw, then a move forward
-    after_left_pos = np.array([-left, 0.0, 0.0])
-    theta_rot = Rotation.from_euler("y", -theta, degrees=True)
-    theta_matrix = theta_rot.as_matrix()
-    axis_vector = theta_matrix[:, 2] * -forward  # 2 = z-axis
-
-    return after_left_pos + axis_vector
-
-
-def orient_vertical_position(
-    down: float = 0.0, forward: float = 0.0, phi: float = 0.0
-) -> npt.NDArray[np.float64]:
-    """Helper to calculate position after an OrientVertical action.
-
-    Starts from the origin looking down the negative-Z axis.
-
-    Returns:
-        position after the OrientVertical action.
-    """
-    # The action results in a move down, then a pitch, then a move forward
-    after_down_pos = np.array([0.0, -down, 0.0])
-    phi_rot = Rotation.from_euler("x", phi, degrees=True)
-    phi_matrix = phi_rot.as_matrix()
-    axis_vector = phi_matrix[:, 2] * -forward  # 2 = z-axis
-
-    return after_down_pos + axis_vector
-
-
 @parameterized_class(
-    [{"agent_class": DistantAgent}, {"agent_class": SurfaceAgent}],
+    [
+        {"agent_class": DistantAgent, "agent_arguments": {}},
+        {
+            "agent_class": SurfaceAgent,
+            "agent_arguments": {"surface_sensor_id": PATCH_SENSOR_ID},
+        },
+    ],
     class_name_func=agent_test_name,
 )
 class ActionsTest(TestCase):
@@ -169,6 +138,7 @@ class ActionsTest(TestCase):
 
     sim: ClassVar[MuJoCoSimulator]
     agent_class: ClassVar[type]
+    agent_arguments: ClassVar[dict[str, Any]]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -185,6 +155,7 @@ class ActionsTest(TestCase):
                             resolution=DEFAULT_RESOLUTION,
                         ),
                     },
+                    **cls.agent_arguments,
                 )
             ]
         )
@@ -391,239 +362,235 @@ class ActionsTest(TestCase):
         pitch, _, _ = sensor_rot.as_euler("xyz", degrees=True)
         assert abs(pitch) <= phi_limit + DEFAULT_TOLERANCE
 
-    @given(
-        delta_theta=st.floats(min_value=-180.0, max_value=180.0),
-        # 10 meters seems like a good upper limit given the size of our
-        # test objects.
-        left_distance=st.floats(min_value=0.0, max_value=10.0),
-        forward_distance=st.floats(min_value=0.0, max_value=10.0),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_orient_horizontal(
-        self: Self, /, delta_theta: float, left_distance: float, forward_distance: float
+
+MAX_RESOLUTION = 256
+"""Bounds the width and height of the surface sensor's resolution, in pixels."""
+
+MAX_ZOOM = 20.0
+
+resolutions = st.builds(
+    Resolution2D,
+    width=st.integers(min_value=1, max_value=MAX_RESOLUTION),
+    height=st.integers(min_value=1, max_value=MAX_RESOLUTION),
+)
+zooms = st.floats(min_value=1.0, max_value=MAX_ZOOM)
+
+
+OTHER_SENSOR_IDS = [SensorID("sensor_id_1"), SensorID("sensor_id_2")]
+"""Sensors of a surface agent other than the one it puts on the surface."""
+
+other_sensor_ids = st.sets(st.sampled_from(OTHER_SENSOR_IDS))
+
+
+class InitTest(TestCase):
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    def test_calls_surface_finder_with_surface_sensor_position(
+        self, finder_class_mock: MagicMock
     ) -> None:
-        """Tests the OrientHorizontal action.
-
-        This test could be more complicated and try to test OrientHorizontal from a
-        variety of starting positions and orientations, or multiple OrientHorizontal
-        actions. This would make the test more complicated and the
-        `orient_horizontal_position` helper would end up duplicating the code that
-        the `actuate_orient_horizontal` method uses.
-
-        We would essentially be testing the underlying mathematical properties of
-        translations and rotations, which isn't really needed.
-
-        Testing starting from the origin tests enough to prove that the action behaves
-        as we expect it to without over-complicating the test.
-        """
-        action = OrientHorizontal(
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
             agent_id=AGENT_ID,
-            rotation_degrees=delta_theta,
-            forward_distance=forward_distance,
-            left_distance=left_distance,
+            sensor_configs={
+                OTHER_SENSOR_IDS[0]: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.other_position
+                ),
+                PATCH_SENSOR_ID: SensorConfig(
+                    resolution=DEFAULT_RESOLUTION, position=sentinel.position
+                ),
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
         )
 
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-        agent_pos = agent_state.position
+        finder_class_mock.assert_called_once()
+        finder_arguments = finder_class_mock.call_args.kwargs
+        assert finder_arguments["embodiment"] is agent._embodiment
+        assert finder_arguments["sensor_offset"] is sentinel.position
 
-        expected_rot = Rotation.from_euler("y", -delta_theta, degrees=True)
-        expected_pos = orient_horizontal_position(
-            left=left_distance,
-            forward=forward_distance,
-            theta=delta_theta,
+    @given(resolution=resolutions, zoom=zooms)
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    def test_calls_surface_finder_with_surface_sensor_field_of_view(
+        self,
+        finder_class_mock: MagicMock,
+        resolution: Resolution2D,
+        zoom: float,
+    ) -> None:
+        """Zooming in divides the tangent of half the field of view by the zoom."""
+        half_fov_tan_horizontal = np.tan(np.deg2rad(DEFAULT_CAMERA_FOVH) / 2) / zoom
+        half_fov_tan_vertical = (
+            half_fov_tan_horizontal * resolution.height / resolution.width
         )
 
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        # Invariant: the agent shouldn't ever leave the XZ plane as a result of
-        # an OrientHorizontal action.
-        assert agent_pos[Axis.Y] == expected_pos[Axis.Y], (
-            "OrientHorizontal action not constrained to the XZ plane."
+        SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=resolution, zoom=zoom)
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
         )
-        # Property: the distance from the starting position to the final position
-        # should match the Law of Cosines.
-        a, b = left_distance, forward_distance
-        theta = np.deg2rad(90 - delta_theta)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(theta))
+
         np.testing.assert_allclose(
-            np.linalg.norm(agent_pos),
-            expected_distance,
-            err_msg="OrientHorizontal action does not obey the Law of Cosines.",
+            finder_class_mock.call_args.kwargs["half_fov_tan"],
+            (half_fov_tan_horizontal, half_fov_tan_vertical),
         )
 
-    @given(
-        delta_phi=st.floats(min_value=-180.0, max_value=180.0),
-        down_distance=st.floats(min_value=0.0, max_value=10.0),
-        forward_distance=st.floats(min_value=0.0, max_value=10.0),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_orient_vertical(
-        self: Self, /, delta_phi: float, down_distance: float, forward_distance: float
+    @given(sensor_ids=other_sensor_ids)
+    def test_raises_value_error_given_sensor_configs_without_surface_sensor(
+        self, sensor_ids: set[SensorID]
     ) -> None:
-        """Tests the OrientVertical action.
+        sensor_configs = {
+            sensor_id: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            for sensor_id in sensor_ids
+        }
 
-        See note in `test_orient_horizontal`.
-        """
-        action = OrientVertical(
+        with pytest.raises(ValueError, match="no sensor"):
+            SurfaceAgent(
+                simulator=MagicMock(),
+                agent_id=AGENT_ID,
+                sensor_configs=sensor_configs,
+                surface_sensor_id=PATCH_SENSOR_ID,
+            )
+
+
+class ActuateTouchSurfaceTest(TestCase):
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    def test_calls_touch_surface(self, finder_class_mock: MagicMock) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
             agent_id=AGENT_ID,
-            rotation_degrees=delta_phi,
-            forward_distance=forward_distance,
-            down_distance=down_distance,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
+        )
+        action = TouchSurface(
+            agent_id=AGENT_ID, standoff_distance=sentinel.standoff_distance
         )
 
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-        agent_pos = agent_state.position
+        agent.actuate_touch_surface(action)
 
-        expected_rot = Rotation.from_euler("x", delta_phi, degrees=True)
-        expected_pos = orient_vertical_position(
-            down=down_distance, forward=forward_distance, phi=delta_phi
+        finder_class_mock.return_value.touch_surface.assert_called_once_with(
+            sentinel.standoff_distance
         )
 
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
-        # Invariant: the agent shouldn't ever leave the YZ plane as a result of
-        # an OrientHorizontal action.
-        assert agent_pos[Axis.X] == expected_pos[Axis.X], (
-            "OrientVertical action not constrained to the YZ plane."
-        )
-        # Property: the distance from the starting position to the final position
-        # should match the Law of Cosines.
-        a, b = down_distance, forward_distance
-        phi = np.deg2rad(90 - delta_phi)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(phi))
-        np.testing.assert_allclose(
-            np.linalg.norm(agent_pos),
-            expected_distance,
-            err_msg="OrientVertical action does not obey the Law of Cosines.",
-        )
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially(self: Self, /, distance: float, theta: float) -> None:
-        # Offset used in the code that generates MoveTangentially actions to set
-        # the origin angle to the positive Y axis instead of the positive X axis.
-        offset = np.pi / 2
-        # Since we're starting from the origin, we can directly calculate this
-        # value without having to apply it to the agent's starting position.
-        direction_vector = np.array(
-            [np.cos(theta - offset), np.sin(theta + offset), 0.0]
-        )
-        action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=distance,
-            direction=tuple(direction_vector),
-        )
-
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        expected_pos = direction_vector * distance
-
-        np.testing.assert_allclose(agent_state.position, expected_pos)
-
-        # Invariant: MoveTangentially should not rotate the agent's orientation.
-        expected_rot = Rotation.from_euler("xyz", ZERO_VECTOR)
-        assert agent_rot.approx_equal(expected_rot), (
-            "MoveTangentially rotated the agent."
-        )
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-        invert_vector=st.booleans(),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially_obeys_inverse_property(
-        self: Self, /, distance: float, theta: float, invert_vector: bool
-    ) -> None:
-        # Offset used in the code that generates MoveTangentially actions to set
-        # the origin angle to the positive Y axis instead of the positive X axis.
-        offset = np.pi / 2
-        # Since we're starting from the origin, we can directly calculate this
-        # value without having to apply it to the agent's starting position.
-        direction_vector = np.array(
-            [np.cos(theta - offset), np.sin(theta + offset), 0.0]
-        )
-        action = MoveTangentially(
-            agent_id=AGENT_ID, distance=distance, direction=tuple(direction_vector)
-        )
-        # We can only invert one of the two values to get an inverse action, so
-        # we test both possibilties.
-        inverse_distance = distance if invert_vector else -distance
-        inverse_direction = direction_vector * -1 if invert_vector else direction_vector
-        inverse_action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=inverse_distance,
-            direction=cast("VectorXYZ", tuple(inverse_direction)),
-        )
-
-        self.sim.step([action, inverse_action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        assert agent_rot.approx_equal(Rotation.from_quat(IDENTITY_QUATERNION))
-        np.testing.assert_allclose(ZERO_VECTOR, agent_state.position)
-
-    @given(
-        distance=st.floats(min_value=0.0, max_value=10.0),
-        theta=st.floats(min_value=-np.pi, max_value=np.pi),
-        agent_rotation=unit_quaternion(),
-    )
-    @settings(deadline=None)
-    @skip_on_missing_actuate()
-    @sim_reset
-    def test_move_tangentially_from_rotated_agent(
-        self: Self, /, distance: float, theta: float, agent_rotation: QuaternionWXYZ
-    ) -> None:
-        self.sim.step(
-            [
-                SetAgentPose(
+    def test_seats_surface_sensor_on_object_in_simulator(self) -> None:
+        """The agent starts at the origin looking down the -Z axis at a sphere."""
+        radius = 0.1
+        distance = 0.025
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
                     agent_id=AGENT_ID,
-                    location=ZERO_VECTOR,
-                    rotation_quat=agent_rotation,
+                    sensor_configs={
+                        PATCH_SENSOR_ID: SensorConfig(
+                            resolution=DEFAULT_RESOLUTION, zoom=10.0
+                        )
+                    },
+                    surface_sensor_id=PATCH_SENSOR_ID,
                 )
             ]
         )
-        # MoveTangentially directions are in world coordinates. The surface policies
-        # rotate their agent-relative heading by the agent's rotation before
-        # creating the action, so we do the same here.
-        offset = np.pi / 2
-        heading = np.array([np.cos(theta - offset), np.sin(theta + offset), 0.0])
-        rotation = Rotation.from_quat(agent_rotation)
-        direction_vector = rotation.apply(heading)
-        action = MoveTangentially(
-            agent_id=AGENT_ID,
-            distance=distance,
-            direction=cast("VectorXYZ", tuple(direction_vector)),
+        self.addCleanup(simulator.close)
+        simulator.add_object(
+            "sphere", position=(0.0, 0.0, -0.5), scale=(radius, radius, radius)
         )
 
-        self.sim.step([action])
-        agent_state = self.sim.states[AGENT_ID]
-        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
-
-        expected_pos = direction_vector * distance
+        simulator.step([TouchSurface(agent_id=AGENT_ID, standoff_distance=distance)])
 
         np.testing.assert_allclose(
-            agent_state.position, expected_pos, atol=DEFAULT_TOLERANCE
+            simulator.states[AGENT_ID].position,
+            (0.0, 0.0, -0.5 + radius + distance),
+            atol=DEFAULT_TOLERANCE,
         )
 
-        # Invariant: MoveTangentially should not rotate the agent's orientation.
-        assert agent_rot.approx_equal(rotation), "MoveTangentially rotated the agent."
+
+MAX_SLIDE_DISTANCE = 0.1
+
+slide_distances = st.floats(min_value=-MAX_SLIDE_DISTANCE, max_value=MAX_SLIDE_DISTANCE)
+
+
+class ActuateSlideAlongSurfaceTest(TestCase):
+    @given(start=position(), distance=slide_distances, direction=position())
+    @patch("tbp.monty.simulators.mujoco.agents.SurfaceFinder")
+    @patch("tbp.monty.simulators.mujoco.agents.Embodiment")
+    def test_calls_touch_surface_after_moving_agent(
+        self,
+        embodiment_class_mock: MagicMock,
+        finder_class_mock: MagicMock,
+        start: VectorXYZ,
+        distance: float,
+        direction: VectorXYZ,
+    ) -> None:
+        agent = SurfaceAgent(
+            simulator=MagicMock(),
+            agent_id=AGENT_ID,
+            sensor_configs={
+                PATCH_SENSOR_ID: SensorConfig(resolution=DEFAULT_RESOLUTION)
+            },
+            surface_sensor_id=PATCH_SENSOR_ID,
+        )
+        embodiment_mock = embodiment_class_mock.return_value
+        embodiment_mock.position = start
+        touch_surface_mock = finder_class_mock.return_value.touch_surface
+        positions_touched_from = []
+        touch_surface_mock.side_effect = lambda _: positions_touched_from.append(
+            embodiment_mock.position
+        )
+        action = SlideAlongSurface(
+            agent_id=AGENT_ID,
+            distance=distance,
+            direction=direction,
+            standoff_distance=sentinel.standoff_distance,
+        )
+
+        agent.actuate_slide_along_surface(action)
+
+        touch_surface_mock.assert_called_once_with(sentinel.standoff_distance)
+        np.testing.assert_allclose(
+            positions_touched_from,
+            [np.array(start) + distance * np.array(direction)],
+        )
+
+    def test_moves_surface_sensor_along_object_in_simulator(self) -> None:
+        """The agent starts at the origin, seated on a face of a cube below -Z."""
+        half_size = 0.5
+        standoff_distance = 0.025
+        slide_distance = 0.1
+        simulator = MuJoCoSimulator(
+            agents=[
+                partial(
+                    SurfaceAgent,
+                    agent_id=AGENT_ID,
+                    sensor_configs={
+                        PATCH_SENSOR_ID: SensorConfig(
+                            resolution=DEFAULT_RESOLUTION, zoom=10.0
+                        )
+                    },
+                    surface_sensor_id=PATCH_SENSOR_ID,
+                )
+            ]
+        )
+        self.addCleanup(simulator.close)
+        simulator.add_object(
+            "box",
+            position=(0.0, 0.0, -(standoff_distance + half_size)),
+            scale=(half_size, half_size, half_size),
+        )
+
+        simulator.step(
+            [
+                SlideAlongSurface(
+                    agent_id=AGENT_ID,
+                    distance=slide_distance,
+                    direction=(1.0, 0.0, 0.0),
+                    standoff_distance=standoff_distance,
+                )
+            ]
+        )
+
+        np.testing.assert_allclose(
+            simulator.states[AGENT_ID].position,
+            (slide_distance, 0.0, 0.0),
+            atol=DEFAULT_TOLERANCE,
+        )

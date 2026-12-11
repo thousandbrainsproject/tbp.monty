@@ -33,15 +33,6 @@ __all__ = [
     "MoveForward",
     "MoveForwardActionSampler",
     "MoveForwardActuator",
-    "MoveTangentially",
-    "MoveTangentiallyActionSampler",
-    "MoveTangentiallyActuator",
-    "OrientHorizontal",
-    "OrientHorizontalActionSampler",
-    "OrientHorizontalActuator",
-    "OrientVertical",
-    "OrientVerticalActionSampler",
-    "OrientVerticalActuator",
     "SetAgentPitch",
     "SetAgentPitchActionSampler",
     "SetAgentPitchActuator",
@@ -60,6 +51,10 @@ __all__ = [
     "SetYaw",
     "SetYawActionSampler",
     "SetYawActuator",
+    "SlideAlongSurface",
+    "SlideAlongSurfaceActuator",
+    "TouchSurface",
+    "TouchSurfaceActuator",
     "TurnLeft",
     "TurnLeftActionSampler",
     "TurnLeftActuator",
@@ -206,118 +201,6 @@ class MoveForward(Action):
 
     def act(self, actuator: MoveForwardActuator) -> None:
         actuator.actuate_move_forward(self)
-
-
-class MoveTangentiallyActionSampler(Protocol):
-    def sample_move_tangentially(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> MoveTangentially: ...
-
-
-class MoveTangentiallyActuator(Protocol):
-    def actuate_move_tangentially(self, action: MoveTangentially) -> None: ...
-
-
-class MoveTangentially(Action):
-    """Move the agent tangentially.
-
-    Moves the agent tangentially to the current orientation by a specified distance
-    along a specified direction.
-    """
-
-    @staticmethod
-    def sample(
-        agent_id: AgentID, sampler: MoveTangentiallyActionSampler, rng: RandomState
-    ) -> MoveTangentially:
-        return sampler.sample_move_tangentially(agent_id, rng)
-
-    def __init__(
-        self, agent_id: AgentID, distance: float, direction: VectorXYZ
-    ) -> None:
-        super().__init__(agent_id=agent_id)
-        self.distance = distance
-        self.direction = direction
-
-    def act(self, actuator: MoveTangentiallyActuator) -> None:
-        actuator.actuate_move_tangentially(self)
-
-
-class OrientHorizontalActionSampler(Protocol):
-    def sample_orient_horizontal(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> OrientHorizontal: ...
-
-
-class OrientHorizontalActuator(Protocol):
-    def actuate_orient_horizontal(self, action: OrientHorizontal) -> None: ...
-
-
-class OrientHorizontal(Action):
-    """Move the agent in the horizontal plane.
-
-    Moves the agent in the horizontal plane, compensating for the horizontal
-    motion with a rotation in the horizontal plane.
-    """
-
-    @staticmethod
-    def sample(
-        agent_id: AgentID, sampler: OrientHorizontalActionSampler, rng: RandomState
-    ) -> OrientHorizontal:
-        return sampler.sample_orient_horizontal(agent_id, rng)
-
-    def __init__(
-        self,
-        agent_id: AgentID,
-        rotation_degrees: float,
-        left_distance: float,
-        forward_distance: float,
-    ) -> None:
-        super().__init__(agent_id=agent_id)
-        self.rotation_degrees = rotation_degrees
-        self.left_distance = left_distance
-        self.forward_distance = forward_distance
-
-    def act(self, actuator: OrientHorizontalActuator) -> None:
-        actuator.actuate_orient_horizontal(self)
-
-
-class OrientVerticalActionSampler(Protocol):
-    def sample_orient_vertical(
-        self, agent_id: AgentID, rng: RandomState
-    ) -> OrientVertical: ...
-
-
-class OrientVerticalActuator(Protocol):
-    def actuate_orient_vertical(self, action: OrientVertical) -> None: ...
-
-
-class OrientVertical(Action):
-    """Move the agent in the vertical plane.
-
-    Moves the agent in the vertical plane, compensating for the vertical motion
-    with a rotation in the vertical plane.
-    """
-
-    @staticmethod
-    def sample(
-        agent_id: AgentID, sampler: OrientVerticalActionSampler, rng: RandomState
-    ) -> OrientVertical:
-        return sampler.sample_orient_vertical(agent_id, rng)
-
-    def __init__(
-        self,
-        agent_id: AgentID,
-        rotation_degrees: float,
-        down_distance: float,
-        forward_distance: float,
-    ) -> None:
-        super().__init__(agent_id=agent_id)
-        self.rotation_degrees = rotation_degrees
-        self.down_distance = down_distance
-        self.forward_distance = forward_distance
-
-    def act(self, actuator: OrientVerticalActuator) -> None:
-        actuator.actuate_orient_vertical(self)
 
 
 class SetAgentPitchActionSampler(Protocol):
@@ -509,6 +392,71 @@ class SetYaw(Action):
         actuator.actuate_set_yaw(self)
 
 
+class SlideAlongSurfaceActuator(Protocol):
+    def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None: ...
+
+
+class SlideAlongSurface(Action):
+    """Move along a surface, staying on it.
+
+    The agent moves by `distance` along `direction`. It then places its surface
+    sensor `standoff_distance` away from the surface it finds there, looking down
+    the surface normal. If the move carried the sensor off the surface, the agent
+    ends up as it would after `TouchSurface`.
+
+    How the agent senses the surface is up to the environment. The next
+    observation is taken once the sensor is back on the surface.
+
+    Attributes:
+        distance: How far to move.
+        direction: Unit vector, in world coordinates, to move along. It should be
+            tangential to the surface the sensor is currently on.
+        standoff_distance: The distance to hold between the sensor and the surface.
+    """
+
+    def __init__(
+        self,
+        agent_id: AgentID,
+        distance: float,
+        direction: VectorXYZ,
+        standoff_distance: float,
+    ) -> None:
+        super().__init__(agent_id=agent_id)
+        self.distance = distance
+        self.direction = direction
+        self.standoff_distance = standoff_distance
+
+    def act(self, actuator: SlideAlongSurfaceActuator) -> None:
+        actuator.actuate_slide_along_surface(self)
+
+
+class TouchSurfaceActuator(Protocol):
+    def actuate_touch_surface(self, action: TouchSurface) -> None: ...
+
+
+class TouchSurface(Action):
+    """Touch a surface.
+
+    The agent places its surface sensor `standoff_distance` away from a surface,
+    looking down the surface normal: the surface the sensor is already on, or
+    else the one straight ahead, or failing that the nearest one.
+
+    Use it at the start of an episode, when the sensor is not on a surface, or
+    after a jump. How the agent senses the surface is up to the environment. The
+    next observation is taken once the sensor is on the surface.
+
+    Attributes:
+        standoff_distance: The distance to hold between the sensor and the surface.
+    """
+
+    def __init__(self, agent_id: AgentID, standoff_distance: float) -> None:
+        super().__init__(agent_id=agent_id)
+        self.standoff_distance = standoff_distance
+
+    def act(self, actuator: TouchSurfaceActuator) -> None:
+        actuator.actuate_touch_surface(self)
+
+
 class TurnLeftActionSampler(Protocol):
     def sample_turn_left(self, agent_id: AgentID, rng: RandomState) -> TurnLeft: ...
 
@@ -608,29 +556,6 @@ class ActionJSONDecoder(JSONDecoder):
                 distance=obj["distance"],
             )
 
-        if action == MoveTangentially.action_name():
-            return MoveTangentially(
-                agent_id=obj["agent_id"],
-                distance=obj["distance"],
-                direction=tuple(obj["direction"]),
-            )
-
-        if action == OrientHorizontal.action_name():
-            return OrientHorizontal(
-                agent_id=obj["agent_id"],
-                rotation_degrees=obj["rotation_degrees"],
-                left_distance=obj["left_distance"],
-                forward_distance=obj["forward_distance"],
-            )
-
-        if action == OrientVertical.action_name():
-            return OrientVertical(
-                agent_id=obj["agent_id"],
-                rotation_degrees=obj["rotation_degrees"],
-                down_distance=obj["down_distance"],
-                forward_distance=obj["forward_distance"],
-            )
-
         if action == SetAgentPitch.action_name():
             return SetAgentPitch(
                 agent_id=obj["agent_id"],
@@ -667,6 +592,20 @@ class ActionJSONDecoder(JSONDecoder):
             return SetYaw(
                 agent_id=obj["agent_id"],
                 rotation_degrees=obj["rotation_degrees"],
+            )
+
+        if action == SlideAlongSurface.action_name():
+            return SlideAlongSurface(
+                agent_id=obj["agent_id"],
+                distance=obj["distance"],
+                direction=tuple(obj["direction"]),
+                standoff_distance=obj["standoff_distance"],
+            )
+
+        if action == TouchSurface.action_name():
+            return TouchSurface(
+                agent_id=obj["agent_id"],
+                standoff_distance=obj["standoff_distance"],
             )
 
         if action == TurnLeft.action_name():

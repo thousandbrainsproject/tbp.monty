@@ -175,7 +175,6 @@ class TwoDSensorModuleInitTest(unittest.TestCase):
         msg = two_d_sm.step(
             ctx=RuntimeContext(rng=np.random.RandomState()),
             observation=sentinel.raw_observation,
-            motor_only_step=False,
         )
 
         np.testing.assert_allclose(msg.location, [1.0, 2.0, 0.0])
@@ -199,7 +198,6 @@ class TwoDSensorModuleInitTest(unittest.TestCase):
         msg = two_d_sm.step(
             ctx=RuntimeContext(rng=np.random.RandomState()),
             observation=sentinel.raw_observation,
-            motor_only_step=False,
         )
 
         assert msg.pass_message is True
@@ -226,7 +224,7 @@ class TwoDSensorModuleInitTest(unittest.TestCase):
         ctx = RuntimeContext(rng=np.random.RandomState())
 
         two_d_sm.update_state(agent_state)
-        msg = two_d_sm.step(ctx, obs, motor_only_step=False)
+        msg = two_d_sm.step(ctx, obs)
 
         assert two_d_sm.state is not None
 
@@ -267,7 +265,6 @@ class TwoDSensorModuleEdgeTest(unittest.TestCase):
         msg = two_d_sm.step(
             ctx=RuntimeContext(rng=np.random.RandomState()),
             observation=raw_observation,
-            motor_only_step=False,
         )
 
         assert msg.sender_id == "test"
@@ -295,7 +292,6 @@ class TwoDSensorModuleEdgeTest(unittest.TestCase):
         msg = two_d_sm.step(
             ctx=RuntimeContext(rng=np.random.RandomState()),
             observation=sentinel.raw_observation,
-            motor_only_step=False,
         )
 
         assert msg.sender_id == "test"
@@ -439,13 +435,10 @@ class TwoDSensorModuleTangentFrameTest(unittest.TestCase):
         two_d_sm.step(
             ctx=ctx,
             observation=sentinel.raw_observation,
-            motor_only_step=False,
         )
         tangent_frame_after_first_step = two_d_sm._tangent_frame
 
-        two_d_sm.step(
-            ctx=ctx, observation=sentinel.raw_observation, motor_only_step=False
-        )
+        two_d_sm.step(ctx=ctx, observation=sentinel.raw_observation)
         tangent_frame_after_second_step = two_d_sm._tangent_frame
 
         assert tangent_frame_after_second_step is tangent_frame_after_first_step
@@ -476,10 +469,7 @@ class TwoDSensorModuleTangentFrameTest(unittest.TestCase):
         ]
         two_d_sm._observation_processor.process = Mock(side_effect=messages)
 
-        outputs = [
-            two_d_sm.step(ctx, sentinel.raw_observation, motor_only_step=False)
-            for _ in messages
-        ]
+        outputs = [two_d_sm.step(ctx, sentinel.raw_observation) for _ in messages]
 
         np.testing.assert_allclose(two_d_sm._previous_2d_location, [2.0, 4.0])
         np.testing.assert_allclose(two_d_sm._previous_3d_location, [2.0, 4.0, 0.0])

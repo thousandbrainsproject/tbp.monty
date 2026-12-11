@@ -21,11 +21,10 @@ from tbp.monty.frameworks.actions.actions import (
     LookDown,
     LookUp,
     MoveForward,
-    MoveTangentially,
-    OrientHorizontal,
-    OrientVertical,
     SetAgentPose,
     SetSensorRotation,
+    SlideAlongSurface,
+    TouchSurface,
     TurnLeft,
     TurnRight,
 )
@@ -38,6 +37,7 @@ from tbp.monty.frameworks.sensors import Resolution2D, SensorConfig, SensorID
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import IDENTITY_QUATERNION, ZERO_VECTOR, QuaternionWXYZ, VectorXYZ
 from tbp.monty.observations import SensorObservation
+from tbp.monty.simulators.mujoco.surface_finder import SurfaceFinder
 
 if TYPE_CHECKING:
     from tbp.monty.simulators.mujoco.simulator import MuJoCoSimulator
@@ -298,13 +298,6 @@ class Embodiment(Agent):
         new_rotation = rotation * delta_theta_rot
         self.rotation = cast("QuaternionWXYZ", tuple(new_rotation.as_quat()))
 
-    def pitch(self, delta_phi: float) -> None:
-        """Pitch the embodiment by delta_phi degrees."""
-        delta_phi_rot = Rotation.from_euler("xyz", (delta_phi, 0, 0), degrees=True)
-        rotation = Rotation.from_quat(self.rotation)
-        new_rotation = rotation * delta_phi_rot
-        self.rotation = cast("QuaternionWXYZ", tuple(new_rotation.as_quat()))
-
     def pitch_sensor(self, delta_phi: float, constraint: float | None) -> None:
         """Pitch the sensor body by delta_phi degrees while remaining constrained.
 
@@ -489,13 +482,44 @@ class SurfaceAgent(Agent):
         simulator: MuJoCoSimulator,
         agent_id: AgentID,
         sensor_configs: dict[SensorID, SensorConfig],
+        surface_sensor_id: SensorID,
         position: VectorXYZ = ZERO_VECTOR,
         rotation: QuaternionWXYZ = IDENTITY_QUATERNION,
     ):
+        """Initialize the agent.
+
+        Args:
+            simulator: The simulator the agent lives in.
+            agent_id: The agent's ID.
+            sensor_configs: The agent's sensors.
+            surface_sensor_id: The sensor that `TouchSurface` and
+                `SlideAlongSurface` put on the surface.
+            position: Initial position.
+            rotation: Initial rotation.
+
+        Raises:
+            ValueError: If `surface_sensor_id` is not one of the agent's sensors.
+        """
+        if surface_sensor_id not in sensor_configs:
+            raise ValueError(
+                f"Surface agent '{agent_id}' has no sensor '{surface_sensor_id}' "
+                "to put on a surface"
+            )
         self._embodiment = Embodiment(
             simulator, agent_id, sensor_configs, position, rotation
         )
         self.id = agent_id
+        config = sensor_configs[surface_sensor_id]
+        half_fov_tan_y = np.tan(
+            np.deg2rad(zoom_fovy(DEFAULT_CAMERA_FOVH, config.resolution, config.zoom))
+            / 2.0
+        )
+        aspect = config.resolution.width / config.resolution.height
+        self._surface_finder = SurfaceFinder(
+            embodiment=self._embodiment,
+            sensor_offset=config.position,
+            half_fov_tan=(half_fov_tan_y * aspect, half_fov_tan_y),
+        )
 
     @property
     def state(self) -> AgentState:
@@ -511,65 +535,22 @@ class SurfaceAgent(Agent):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(id={self.id})"
 
-    def actuate_move_forward(self, action: MoveForward) -> None:
-        """Moves the agent along its Z axis.
+    def actuate_touch_surface(self, action: TouchSurface) -> None:
+        """Seats the surface sensor on a surface.
 
-        If a negative distance is supplied, the agent will instead move backwards
-        towards the positive-Z direction.
+        See `SurfaceFinder`.
         """
-        # The "forward" direction is in the negative-Z direction, so we need to
-        # negate the distance we've been given.
-        self._embodiment.move_along_local_axis(-action.distance, axis=Axis.Z)
+        self._surface_finder.touch_surface(action.standoff_distance)
 
-    def actuate_orient_horizontal(self, action: OrientHorizontal) -> None:
-        """Reorients the agent in the horizontal direction.
+    def actuate_slide_along_surface(self, action: SlideAlongSurface) -> None:
+        """Moves along the surface, then seats the surface sensor on it.
 
-        The result of an OrientHorizontal action is to try to orbit the agent around
-        the object horizontally, using the distances and angle to determine where it
-        ends up.
-
-        The provided values are ASSUMED by this method to be calculated to orbit
-        the agent around the target object.
+        See `SurfaceFinder`.
         """
-        self._embodiment.move_along_local_axis(-action.left_distance, axis=Axis.X)
-        # OrientHorizontal represents the rotation using clockwise angles, and
-        # we are using anticlockwise angles for yaw, so we need to negate the value.
-        self._embodiment.yaw(-action.rotation_degrees)
-        self._embodiment.move_along_local_axis(-action.forward_distance, axis=Axis.Z)
-
-    def actuate_orient_vertical(self, action: OrientVertical) -> None:
-        """Reorients the agent in the vertical direction.
-
-        The result of an OrientVertical action is to try to orbit the agent around
-        the object vertically, using the distances and angle to determine where it
-        ends up.
-
-        The provided values are ASSUMED by this method to be calculated to orbit
-        the agent around the target object.
-        """
-        self._embodiment.move_along_local_axis(-action.down_distance, axis=Axis.Y)
-        self._embodiment.pitch(action.rotation_degrees)
-        self._embodiment.move_along_local_axis(-action.forward_distance, axis=Axis.Z)
-
-    def actuate_move_tangentially(self, action: MoveTangentially) -> None:
-        """Move the agent in a direction tangential to the direction it is facing.
-
-        This method ASSUMES a few things about the direction in the received action.
-        - The direction is a unit vector with a magnitude of 1.
-        - The direction is in world coordinates. The surface policies already rotate
-          their heading by the agent's rotation, so it is not rotated again here.
-        - The direction is a vector tangential to the direction the agent is facing.
-
-        If any of these assumptions is not true, this code will produce erroneous
-        results.
-        """
-        if action.distance == 0.0:
-            return
-        direction = np.array(action.direction)
-
-        self._embodiment.position = (
-            np.array(self._embodiment.position) + direction * action.distance
-        )
+        position = np.array(self._embodiment.position)
+        slide = action.distance * np.array(action.direction)
+        self._embodiment.position = cast("VectorXYZ", tuple(position + slide))
+        self._surface_finder.touch_surface(action.standoff_distance)
 
     def actuate_set_agent_pose(self, action: SetAgentPose) -> None:
         """Directly sets the agent's position and location."""

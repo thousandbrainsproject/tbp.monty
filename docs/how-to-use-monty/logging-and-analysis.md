@@ -225,7 +225,6 @@ for step in range(eval_stats["monty_matching_steps"][episode]):
         episode,
         step,
         objects,
-        is_surface_sensor=True, # set this to False if not using the surface agent
         save_fig=save_fig,
         save_path=save_path
     )

@@ -38,7 +38,6 @@ class TransformContext:
     rng: np.random.RandomState
     agent_state: AgentState
     sensor_state: SensorState
-    motor_only_step: bool = False
     suppress_runtime_errors: bool = False
 
 
@@ -79,14 +78,12 @@ class RuntimeSensorModule(Protocol):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> Message | None:
         """Execute a time-step for the Sensor Module.
 
         Args:
             ctx: The runtime context.
             observation: Sensor observation.
-            motor_only_step: Whether the current step is a motor-only step.
 
         Returns:
             An optional percept with features and morphological features.
@@ -169,13 +166,11 @@ class SensorModule(RuntimeSensorModule, Snapshotable):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> Message | None:
         transform_ctx = TransformContext(
             rng=ctx.rng,
             agent_state=self._agent_state,
             sensor_state=self._sensor_state,
-            motor_only_step=motor_only_step,
             suppress_runtime_errors=ctx.suppress_runtime_errors,
         )
         payload = Payload(

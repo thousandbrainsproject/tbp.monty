@@ -577,14 +577,12 @@ class CameraSM(SensorModule):
         self,
         ctx: RuntimeContext,
         observation: SensorObservation,
-        motor_only_step: bool = False,
     ) -> Message:
         """Turn raw observations into dict of features at location.
 
         Args:
             ctx: The runtime context.
             observation: Raw sensor observation.
-            motor_only_step: Whether the current step is a motor-only step.
 
         Returns:
             Percept with features and morphological features. Noise may be
@@ -597,9 +595,6 @@ class CameraSM(SensorModule):
 
         percept = self._observation_processor.process(observation)
         percept = self._message_noise(percept, rng=ctx.rng)
-
-        if motor_only_step:
-            percept.pass_message = False
 
         percept = self._percept_filter(percept)
 
