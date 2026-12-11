@@ -242,27 +242,24 @@ class MontyBase(Monty):
 
         # For the base class, just use matching step. Note that matching_step and
         # exploratory_step are fully implemented by the abstract class.
-        if self.step_type == "matching_step":
-            self._matching_step(ctx, observations, proprioceptive_state)
-        elif self.step_type == "exploratory_step":
-            self._exploratory_step(ctx, observations, proprioceptive_state)
-        else:
-            raise ValueError(f"step type {self.step_type} not found in base monty")
+        if self.step_type in {"matching_step", "exploratory_step"}:
+            return self.step_monty(ctx, observations, proprioceptive_state)
 
-        # TODO: Once this works, refactor to be more functional and less side-effect
-        #       driven. For now, we're minimizing changes to the existing side-effect
-        #       driven pattern and return `self._actions` that got updated at some
-        #       point during the step method calls above.
-        return self._actions
+        raise ValueError(f"step type {self.step_type} not found in base monty")
 
-    def aggregate_sensory_inputs(
+    def step_sensor_modules(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> None:
-        sensor_module_outputs = []
-        for sensor_module in self.sensor_modules:
+        self._ms_percept = None
+        self._sm_goals.clear()
+        self._sm_locations.clear()
+        self._sm_percepts.clear()
+        self._sm_regions.clear()
+        for i, sensor_module in enumerate(self.sensor_modules):
+            first_sensor_module = i == 0
             raw_obs = self.get_observations(
                 observations, sensor_module.sensor_module_id
             )
@@ -274,15 +271,139 @@ class MontyBase(Monty):
             agent_state = proprioceptive_state[agent_id]
             sensor_module.update_state(agent_state)
             sm_output = sensor_module.step(ctx, raw_obs, self.is_motor_only_step)
-            sensor_module_outputs.append(sm_output)
-        # Aggregate LM outputs here to be input to higher level LM at next step
-        learning_module_outputs = []
-        for learning_module in self.learning_modules:
-            lm_out = learning_module.get_output()
-            learning_module_outputs.append(lm_out)
-        self.sensor_module_outputs = sensor_module_outputs
-        # TODO: Maybe combine the two?
-        self.learning_module_outputs = learning_module_outputs
+            self._sm_goals[sensor_module.sensor_module_id] = (
+                sensor_module.propose_goals()  # TODO: return goals in step()
+            )
+            self._sm_regions[sensor_module.sensor_module_id] = (
+                sensor_module.propose_region()  # TODO: return region in step()
+            )
+            if first_sensor_module:
+                self._ms_percept = sm_output
+            if sm_output is not None and sm_output.pass_message:
+                # We have a message and it should be processed by an LM
+                if sm_output.location is not None:
+                    # Message contains location, split into new Location message
+                    self._sm_locations[sensor_module.sensor_module_id] = Location(
+                        location=sm_output.location, sender_id=sm_output.sender_id
+                    )
+                if sm_output.process_features_in_lm:
+                    # Message contains features to be processed in LM
+                    self._sm_percepts[sensor_module.sensor_module_id] = sm_output
+
+    def attention_filter_percepts(self) -> None:
+        regions = list(self._sm_regions.values())
+        self._sm_percepts = self._attention_system.filter_sm_percepts(
+            self._sm_percepts, regions
+        )
+
+    def attention_filter_goals(self) -> None:
+        # TODO: Once attention_filter_percets incorporates sm_regions, we probably should
+        #       not include them again here.
+        regions = [*self._sm_regions.values(), *self._lm_regions.values()]
+        self._sm_goals, self._lm_goals = self._attention_system.filter_goals(
+            self._sm_goals, self._lm_goals, regions
+        )
+
+    def path_integrate(self) -> None:
+        for lm in self.learning_modules:
+            sensor_module_ids = self._sm_location_inputs.get(lm.learning_module_id, [])
+            locations: list[Location] = []
+            for sensor_module_id in sensor_module_ids:
+                location = self._sm_locations.get(sensor_module_id)
+                if location is not None:
+                    locations.append(location)
+            if locations:
+                lm.path_integrate(locations)
+
+    def learning_modules_receive(
+        self, ctx: RuntimeContext, include_sm_percepts: bool = False
+    ) -> None:
+        """Process learning modules receiving their messages.
+
+        Args:
+            ctx: The runtime context.
+            include_sm_percepts: Whether to include sensory module percepts.
+        """
+        for lm in self.learning_modules:
+            sm_percepts: list[Message] | None = None
+            if include_sm_percepts:
+                sensor_module_ids = self._sm_location_inputs.get(
+                    lm.learning_module_id, []
+                )
+                sm_percepts = []
+                for sm_id in sensor_module_ids:
+                    percept = self._sm_percepts.get(sm_id)
+                    if percept is not None:
+                        sm_percepts.append(percept)
+
+            learning_module_ids = self._lm_percept_inputs.get(lm.learning_module_id, [])
+            lm_percepts: list[Message] = []
+            for lm_id in learning_module_ids:
+                percept = self._lm_percepts.get(lm_id)
+                if percept is not None:
+                    lm_percepts.append(percept)
+
+            learning_module_ids = self._lm_context_inputs.get(lm.learning_module_id, [])
+            lm_contexts: list[Message] = []
+            for lm_id in learning_module_ids:
+                context = self._lm_contexts.get((lm_id, lm.learning_module_id))
+                if context is not None:
+                    lm_contexts.append(context)
+
+            # TODO: Fix voting. For now, votes are delivered in learning_modules_vote()
+            #       because _combine_votes does not follow cortical message convention.
+            lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes=[])
+
+    def learning_modules_vote(self) -> None:
+        """Current workaround to reproduce contemporary voting behavior.
+
+        Note that this method is a no-op outside of the matching step.
+        """
+        # TODO: Fix voting, currently there is no common voting message format
+        if self.lm_to_lm_vote_matrix is None or self.step_type != "matching_step":
+            return
+
+        self._deliver_votes(
+            [self._lm_votes.get(lm.learning_module_id) for lm in self.learning_modules]
+        )
+
+    def _combine_votes(self, votes: list[Any]) -> Any:
+        """Current workaround to reproduce contemporary voting behavior.
+
+        Returns:
+            Combined votes.
+        """
+        # TODO: Fix voting, currently there is no common voting message format
+        return votes
+
+    def _deliver_votes(self, votes_per_lm: Sequence[Any]) -> None:
+        """Current workaround to reproduce contemporary voting behavior."""
+        # TODO: Fix voting, currently there is no common voting message format
+        for lm, sender_idxs in zip(
+            self.learning_modules, self.lm_to_lm_vote_matrix, strict=True
+        ):
+            lm.receive_votes([votes_per_lm[j] for j in sender_idxs])
+
+    def step_motor_system(
+        self,
+        ctx: RuntimeContext,
+        observations: Observations,
+        proprioceptive_state: ProprioceptiveState,
+    ) -> list[Action]:
+        goals: list[Goal] = []
+        for sm_goals in self._sm_goals.values():
+            if sm_goals:
+                goals.extend(sm_goals)
+        for lm_goals in self._lm_goals.values():
+            if lm_goals:
+                goals.extend(lm_goals)
+        return self.motor_system(
+            ctx,
+            observations,
+            proprioceptive_state,
+            self._ms_percept,
+            goals,
+        )
 
     def motor_only_step(
         self,
@@ -290,7 +411,7 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> list[Action]:
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
         # For each of the learning modules, update the list of processed
         # steps, and the stepwise target object
         for ii in range(len(self.learning_modules)):
@@ -300,132 +421,11 @@ class MontyBase(Monty):
             self.learning_modules[ii].stepwise_targets_list.append(
                 self.learning_modules[ii].stepwise_target_object
             )
-        self._step_motor_system(ctx, observations, proprioceptive_state)
-        return self._actions
+        return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     def deal_with_time_out(self) -> None:
         """Call any functions and logging in case of a time out."""
         pass
-
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        for i in range(len(self.learning_modules)):
-            sensory_inputs = self._collect_inputs_to_lm(i)
-            getattr(self.learning_modules[i], self.step_type)(ctx, sensory_inputs)
-
-    def _collect_inputs_to_lm(self, lm_id: int) -> list[Message]:
-        """Use sm_to_lm_matrix and lm_to_lm_matrix to collect inputs to LM i.
-
-        Args:
-            lm_id: Index of receiving LM to collect inputs to.
-
-        Returns:
-            Sensory inputs to the LM.
-        """
-        sensory_inputs_from_sms = [
-            self.sensor_module_outputs[j] for j in self.sm_to_lm_matrix[lm_id]
-        ]
-        if self.lm_to_lm_matrix is not None:
-            sensory_inputs_from_lms = [
-                self.learning_module_outputs[j] for j in self.lm_to_lm_matrix[lm_id]
-            ]
-        else:
-            sensory_inputs_from_lms = []
-        # Combine sensory inputs from SMs and LMs to LM i
-        return self._combine_inputs(sensory_inputs_from_sms, sensory_inputs_from_lms)
-
-    def _combine_inputs(
-        self, inputs_from_sms: Sequence[Message], inputs_from_lms: Sequence[Message]
-    ) -> list[Message]:
-        """Combine all inputs to an LM into one list of Messages.
-
-        An LM only receives input from another LM if it also receives input from
-        an SM. This makes sure that we keep a coarser resolution in the higher
-        level LM.
-        TODO H: Is this how we want to solve this? May want to change this in the future
-        allowing high-level LMs that are not connected to SMs.
-
-        TODO H: Take into account distance from center of receiving LMs RF. To do that
-        in a good way, combine_input or LM selection may have to become part of LM class
-
-        Args:
-            inputs_from_sms: Sequence of Messages from SMs.
-            inputs_from_lms: Sequence of Messages from LMs.
-
-        Returns:
-            Combined list of Messages from all inputs with interesting features.
-            If there are no inputs or none of them are deemed interesting (i.e. off
-            object or low confidence LM) this returns an empty list.
-        """
-        combined_inputs = [
-            inputs_from_sms[i]
-            for i in range(len(inputs_from_sms))
-            if inputs_from_sms[i].pass_message
-        ]
-        if len(combined_inputs) == 0:
-            # If we have no sensory input, we also don't use LM input
-            return combined_inputs
-
-        for lm_input in inputs_from_lms:
-            if lm_input.pass_message:
-                combined_inputs.append(lm_input)
-        return combined_inputs
-
-    def _vote(self):
-        if self.lm_to_lm_vote_matrix is not None:
-            # Send out votes
-            votes_per_lm = []
-            for i in range(len(self.learning_modules)):
-                votes_per_lm.append(self.learning_modules[i].send_out_vote())
-            # Receive votes
-            for i in range(len(self.learning_modules)):
-                voting_data = [votes_per_lm[j] for j in self.lm_to_lm_vote_matrix[i]]
-                self.learning_modules[i].receive_votes(voting_data)
-
-    def _pass_goals(self) -> None:
-        """Pass goals between learning modules.
-
-        Currently we just aggregate these for later passing to the (single) motor
-        system.
-
-        TODO M implement more complex, hierarchical passing of goals.
-        """
-        self._goals = []  # NB we reset these at each step to ensure the goals
-        # do not persist unless this is expected by the GSGs. NOTE we may need
-        # to revisit this with heterarchy if we have some LMs that are being stepped
-        # at higher frequencies than others.
-        # Note: self._goals does not get reset here during motor-only steps. This
-        # means goals can get sent to the motor system that were proposed in the last
-        # non-motor-only step.
-
-        for lm in self.learning_modules:
-            goals = lm.propose_goals()
-            self._goals.extend(goals)
-        for sm in self.sensor_modules:
-            goals = sm.propose_goals()
-            self._goals.extend(goals)
-
-        regions = [sm.propose_region() for sm in self.sensor_modules]
-        regions.extend([lm.propose_region() for lm in self.learning_modules])
-
-        self._goals = self._attention_system.step(self._goals, regions)
-
-    def _step_motor_system(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> None:
-        self._actions = self.motor_system(
-            ctx,
-            observations,
-            proprioceptive_state,
-            self.sensor_module_outputs[0],
-            self._goals,
-        )
-
-    ###
-    # Methods (other than step) that interact with the experiment
-    ###
 
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         self.experiment_mode = mode

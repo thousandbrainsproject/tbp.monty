@@ -15,8 +15,14 @@ import numpy as np
 import numpy.typing as npt
 import quaternion as qt
 
-from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
+from tbp.monty.geometry import (
+    OrientationMatrix,
+    Rotation,
+    SurfaceNormal,
+    SurfacePoseVectors,
+)
 from tbp.monty.math import DEFAULT_TOLERANCE, VectorXYZ
+from tests.strategies.arrays import float64_array
 
 
 @st.composite
@@ -92,6 +98,19 @@ def rotation_matrices(draw: st.DrawFn) -> npt.NDArray[np.float64]:
         Multiple rotation matrices of shape (N, 3, 3).
     """
     return Rotation.random(draw(st.integers(min_value=1, max_value=1000))).as_matrix()
+
+
+@st.composite
+def surface_normal(draw: st.DrawFn) -> SurfaceNormal:
+    """Generates a random SurfaceNormal.
+
+    Args:
+        draw: The Hypothesis draw function.
+
+    Returns:
+        SurfaceNormal: A random surface normal.
+    """
+    return SurfaceNormal(draw(float64_array((3,))))
 
 
 @st.composite

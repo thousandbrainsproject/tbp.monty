@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -28,14 +28,25 @@ from tbp.monty.attention.voxel_grid import (
     voxelize_and_bin_points,
 )
 from tbp.monty.attention.weight_pooler import WeightPooler, negative_priority_max_pool
-from tbp.monty.cmp import AttentionRegion, Goal
+from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.memento import Memento
 
 
 class AttentionSystem(Protocol):
-    def step(
-        self, goals: Sequence[Goal], regions: Sequence[AttentionRegion]
-    ) -> list[Goal]: ...
+    def filter_sm_percepts(
+        self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
+    ) -> dict[str, Message]:
+        """Filters the sensor module percepts incorporating given attention regions."""
+        ...
+
+    def filter_goals(
+        self,
+        sm_goals: dict[str, Collection[Goal]],
+        lm_goals: dict[str, Collection[Goal]],
+        regions: Sequence[AttentionRegion],
+    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
+        """Filters the sensor and learning module goals incorporating given regions."""
+        ...
 
     def reset(self) -> None: ...
 
@@ -43,12 +54,20 @@ class AttentionSystem(Protocol):
 
 
 class NoopAttentionSystem(AttentionSystem):
-    def step(
+    def filter_sm_percepts(
         self,
-        goals: Sequence[Goal],
+        sm_percepts: dict[str, Message],
         regions: Sequence[AttentionRegion],  # noqa: ARG002
-    ) -> list[Goal]:
-        return list(goals)
+    ) -> dict[str, Message]:
+        return sm_percepts
+
+    def filter_goals(
+        self,
+        sm_goals: dict[str, Collection[Goal]],
+        lm_goals: dict[str, Collection[Goal]],
+        regions: Sequence[AttentionRegion],  # noqa: ARG002
+    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
+        return sm_goals, lm_goals
 
     def reset(self) -> None:
         """Nothing to reset."""
@@ -98,18 +117,50 @@ class DefaultAttentionSystem(AttentionSystem):
             return VoxelGrid.from_pandas(grid.voxel_size, data[~expiring])
         return grid
 
-    def step(
+    def filter_sm_percepts(
         self,
-        goals: Sequence[Goal],
+        sm_percepts: dict[str, Message],
+        regions: Sequence[AttentionRegion],  # noqa: ARG002
+    ) -> dict[str, Message]:
+        # TODO: Implement filtering percepts based on attention.
+        # TODO: Once sm_regions are processed here, they should not be input when
+        #       calling filter_goals()
+        return sm_percepts
+
+    def filter_goals(
+        self,
+        sm_goals: dict[str, Collection[Goal]],
+        lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],
-    ) -> list[Goal]:
+    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
         proposed_grid = self._voxelize_attention_regions(regions)
         self._telemetry.proposed_grid(proposed_grid)
         self._decay(self._grid)
         self._grid = DefaultAttentionSystem.expire(self._grid)
         self._grid = self._merge(self._grid, proposed_grid)
         self._telemetry.grid(self._grid)
-        return self._goal_filter(self._grid, goals)
+
+        sm_ids_to_delete = []
+        for sm_id, sm_goals_list in sm_goals.items():
+            filtered_goals = self._goal_filter(self._grid, list(sm_goals_list))
+            if filtered_goals:
+                sm_goals[sm_id] = filtered_goals
+            else:
+                sm_ids_to_delete.append(sm_id)
+        for sm_id in sm_ids_to_delete:
+            sm_goals.pop(sm_id, None)
+
+        lm_ids_to_delete = []
+        for lm_id, lm_goals_list in lm_goals.items():
+            filtered_goals = self._goal_filter(self._grid, list(lm_goals_list))
+            if filtered_goals:
+                lm_goals[lm_id] = filtered_goals
+            else:
+                lm_ids_to_delete.append(lm_id)
+        for lm_id in lm_ids_to_delete:
+            lm_goals.pop(lm_id, None)
+
+        return sm_goals, lm_goals
 
     def reset(self) -> None:
         self._grid = VoxelGrid.empty(self._voxel_size)
