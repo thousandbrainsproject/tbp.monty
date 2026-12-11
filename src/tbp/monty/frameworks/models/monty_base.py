@@ -19,7 +19,7 @@ from tbp.monty.attention.attention_system import (
     AttentionSystem,
     NoopAttentionSystem,
 )
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
@@ -137,6 +137,7 @@ class MontyBase(Monty):
                 `None` is passed.
             attention_system: The attention system to be used.
                 If `None`, a NoopAttentionSystem will be used.
+            recurrent_steps: Number of recurrent learning module steps to perform.
 
         Raises:
             ValueError: If `sm_to_lm_matrix` is not defined
