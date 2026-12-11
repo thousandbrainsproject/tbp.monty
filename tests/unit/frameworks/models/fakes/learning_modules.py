@@ -9,10 +9,10 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection
 from typing import Any
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
@@ -25,19 +25,11 @@ __all__ = ["FakeLearningModule"]
 class FakeLearningModule(LearningModule):
     """Dummy placeholder class used only for tests."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.test_attr_1 = True
         self.test_attr_2 = True
 
     def init_from_ltm(self) -> None:
-        pass
-
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        pass
-
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
         pass
 
     def receive_votes(self, votes: Collection[Any]) -> None:
@@ -61,13 +53,13 @@ class FakeLearningModule(LearningModule):
     ) -> None:
         pass
 
-    def update_ltm_from_stm(self):
+    def update_ltm_from_stm(self) -> None:
         pass
 
-    def fixme_update_ground_truth(self):
+    def fixme_update_ground_truth(self) -> None:
         pass
 
-    def set_experiment_mode(self, mode: ExperimentMode):
+    def set_experiment_mode(self, mode: ExperimentMode) -> None:
         pass
 
     def propose_goals(self) -> list[Goal]:
@@ -78,3 +70,28 @@ class FakeLearningModule(LearningModule):
 
     def get_output(self) -> Message | None:
         pass
+
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        pass
+
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],
+        lm_votes: Collection[Message],
+    ) -> None:
+        pass
+
+    def message(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        return [], None, [], [], AttentionRegion.empty()

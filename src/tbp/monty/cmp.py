@@ -9,9 +9,9 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -21,6 +21,11 @@ from tbp.monty.geometry import (
     SurfaceNormal,
     SurfacePoseVectors,
 )
+
+
+class Located(Protocol):
+    @property
+    def location(self) -> npt.NDArray[np.float64]: ...
 
 
 class Location:
@@ -434,16 +439,16 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
     }
 
 
-def location_mean(messages: Sequence[Message]) -> npt.NDArray[np.float64] | None:
+def location_mean(messages: Collection[Located]) -> npt.NDArray[np.float64] | None:
     """Compute the mean location across messages.
 
     Args:
-        messages: Sequence of Message objects.
+        messages: collection of Located messages.
 
     Returns:
-        The mean of the messages' locations, or None if no message has a location.
+        The mean of the messages' locations, or None if locations is empty.
     """
-    locations = [m.location for m in messages if m.location is not None]
+    locations = [m.location for m in messages]
     if not locations:
         return None
     return np.mean(locations, axis=0)
