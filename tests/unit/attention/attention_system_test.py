@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Collection
 from unittest.mock import ANY, MagicMock, patch, sentinel
 
 import hypothesis
@@ -16,36 +17,74 @@ import pandas as pd
 from hypothesis import given
 
 from tbp.monty.attention.attention_system import (
-    AttentionRegion,
     DefaultAttentionSystem,
     NoopAttentionSystem,
 )
 from tbp.monty.attention.voxel_grid import VoxelGrid
-from tbp.monty.cmp import Goal
-from tests.strategies.cmp import attention_regions, goals
+from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tests.strategies.cmp import attention_regions
+from tests.strategies.monty import lm_goals, sm_goals, sm_percepts
 from tests.unit.attention import strategies
 
 
 class NoopAttentionSystemTest(unittest.TestCase):
-    @given(goals=goals(), regions=attention_regions())
-    def test_step_does_not_filter_out_any_goals(
-        self, goals: list[Goal], regions: list[AttentionRegion]
+    @given(sm_percepts=sm_percepts(), regions=attention_regions())
+    def test_filter_sm_percepts_does_not_filter_out_any_percepts(
+        self, sm_percepts: dict[str, Message], regions: list[AttentionRegion]
     ) -> None:
         system = NoopAttentionSystem()
-        filtered_goals = system.step(goals, regions)
-        self.assertListEqual(filtered_goals, goals)
 
-    @given(goals=goals(), regions=attention_regions())
-    def test_reset_does_nothing(
-        self, goals: list[Goal], regions: list[AttentionRegion]
+        filtered_percepts = system.filter_sm_percepts(sm_percepts, regions)
+
+        self.assertDictEqual(filtered_percepts, sm_percepts)
+
+    @given(lm_goals=lm_goals(), sm_goals=sm_goals(), regions=attention_regions())
+    def test_filter_goals_does_not_filter_out_any_goals(
+        self,
+        lm_goals: dict[str, Collection[Goal]],
+        sm_goals: dict[str, Collection[Goal]],
+        regions: list[AttentionRegion],
     ) -> None:
         system = NoopAttentionSystem()
-        filtered_goals_1 = system.step(goals, regions)
-        self.assertListEqual(filtered_goals_1, goals)
+
+        filtered_lm_goals, filtered_sm_goals = system.filter_goals(
+            lm_goals, sm_goals, regions
+        )
+
+        self.assertDictEqual(filtered_lm_goals, lm_goals)
+        self.assertDictEqual(filtered_sm_goals, sm_goals)
+
+    @given(
+        lm_goals=lm_goals(),
+        sm_goals=sm_goals(),
+        sm_percepts=sm_percepts(),
+        regions=attention_regions(),
+    )
+    def test_reset_does_nothing(
+        self,
+        lm_goals: dict[str, Collection[Goal]],
+        sm_goals: dict[str, Collection[Goal]],
+        sm_percepts: dict[str, Message],
+        regions: list[AttentionRegion],
+    ) -> None:
+        system = NoopAttentionSystem()
+        filtered_percepts_1 = system.filter_sm_percepts(sm_percepts, regions)
+        filtered_lm_goals_1, filtered_sm_goals_1 = system.filter_goals(
+            lm_goals, sm_goals, regions
+        )
+        self.assertDictEqual(filtered_percepts_1, sm_percepts)
+        self.assertDictEqual(filtered_lm_goals_1, lm_goals)
+        self.assertDictEqual(filtered_sm_goals_1, sm_goals)
 
         system.reset()
-        filtered_goals_2 = system.step(goals, regions)
-        self.assertListEqual(filtered_goals_1, filtered_goals_2)
+
+        filtered_percepts_2 = system.filter_sm_percepts(sm_percepts, regions)
+        filtered_lm_goals_2, filtered_sm_goals_2 = system.filter_goals(
+            lm_goals, sm_goals, regions
+        )
+        self.assertDictEqual(filtered_percepts_1, filtered_percepts_2)
+        self.assertDictEqual(filtered_lm_goals_1, filtered_lm_goals_2)
+        self.assertDictEqual(filtered_sm_goals_1, filtered_sm_goals_2)
 
     def test_state_dict_returns_empty_memento(self) -> None:
         system = NoopAttentionSystem()
@@ -158,37 +197,51 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         pd.testing.assert_frame_equal(grid.to_pandas(), voxel_grid.to_pandas())
         self.assertEqual(grid.voxel_size, voxel_grid.voxel_size)
 
+    @given(sm_percepts=sm_percepts(), regions=attention_regions())
+    def test_filter_sm_percepts_does_not_filter_out_any_percepts(
+        self, sm_percepts: dict[str, Message], regions: list[AttentionRegion]
+    ) -> None:
+        system = DefaultAttentionSystem()
+
+        filtered_percepts = system.filter_sm_percepts(sm_percepts, regions)
+
+        self.assertDictEqual(filtered_percepts, sm_percepts)
+
     @given(regions=attention_regions())
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
-    def test_step_voxelizes_attention_regions(
+    def test_filter_goals_voxelizes_attention_regions(
         self,
         mock_voxelize_attention_regions: MagicMock,
         regions: list[AttentionRegion],
     ) -> None:
         system = DefaultAttentionSystem(merge=MagicMock())
-        system.step(MagicMock(), regions)
+
+        system.filter_goals(MagicMock(), MagicMock(), regions)
+
         mock_voxelize_attention_regions.assert_called_once_with(regions)
 
     @given(regions=attention_regions())
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
-    def test_step_updates_telemetry_with_proposed_grid(
+    def test_filter_goals_updates_telemetry_with_proposed_grid(
         self,
         mock_voxelize_attention_regions: MagicMock,
         regions: list[AttentionRegion],
     ) -> None:
         mock_telemetry = MagicMock()
         system = DefaultAttentionSystem(merge=MagicMock(), telemetry=mock_telemetry)
-        system.step(MagicMock(), regions)
+
+        system.filter_goals(MagicMock(), MagicMock(), regions)
+
         mock_telemetry.proposed_grid.assert_called_once_with(
             mock_voxelize_attention_regions.return_value
         )
 
     @given(regions=attention_regions())
-    def test_step_decays_current_grid(
+    def test_filter_goals_decays_current_grid(
         self,
         regions: list[AttentionRegion],
     ) -> None:
@@ -196,20 +249,20 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         system = DefaultAttentionSystem(decay=mock_decay)
         current_grid = system._grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), MagicMock(), regions)
 
         mock_decay.assert_called_once_with(current_grid)
 
     @given(regions=attention_regions())
     @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
-    def test_step_expires_current_grid(
+    def test_filter_goals_expires_current_grid(
         self, mock_expire: MagicMock, regions: list[AttentionRegion]
     ) -> None:
         mock_merge = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge)
         current_grid = system._grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), MagicMock(), regions)
 
         mock_expire.assert_called_once_with(current_grid)
         mock_merge.assert_called_once_with(mock_expire.return_value, ANY)
@@ -219,7 +272,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
-    def test_step_merges_current_grid_with_proposed_grid(
+    def test_filter_goals_merges_current_grid_with_proposed_grid(
         self,
         mock_voxelize_attention_regions: MagicMock,
         mock_expire: MagicMock,
@@ -230,35 +283,50 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_voxelize_attention_regions.return_value = sentinel.proposed_grid
         mock_expire.return_value = sentinel.current_grid
 
-        system.step(MagicMock(), regions)
+        system.filter_goals(MagicMock(), MagicMock(), regions)
 
         mock_merge.assert_called_once_with(
             sentinel.current_grid, sentinel.proposed_grid
         )
         self.assertEqual(system._grid, mock_merge.return_value)
 
-    def test_step_updates_telemetry_with_merged_grid(self) -> None:
+    def test_filter_goals_updates_telemetry_with_merged_grid(self) -> None:
         mock_merge = MagicMock()
         mock_telemetry = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge, telemetry=mock_telemetry)
 
-        system.step(MagicMock(), MagicMock())
+        system.filter_goals(MagicMock(), MagicMock(), MagicMock())
 
         mock_telemetry.grid.assert_called_once_with(mock_merge.return_value)
 
-    @given(goals=goals(), regions=attention_regions())
-    def test_step_returns_filtered_goals(
-        self, goals: list[Goal], regions: list[AttentionRegion]
+    @given(lm_goals=lm_goals(), sm_goals=sm_goals(), regions=attention_regions())
+    def test_filter_goals_returns_filtered_goals(
+        self,
+        lm_goals: dict[str, Collection[Goal]],
+        sm_goals: dict[str, Collection[Goal]],
+        regions: list[AttentionRegion],
     ) -> None:
         mock_merge = MagicMock()
         mock_merge.return_value = sentinel.grid
         mock_goal_filter = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge, goal_filter=mock_goal_filter)
+        lm_goal_calls = []
+        for lm_id, lm_goals_ in lm_goals.items():
+            lm_goal_calls.append((lm_id, lm_goals_))
+        sm_goal_calls = []
+        for sm_id, sm_goals_ in sm_goals.items():
+            sm_goal_calls.append((sm_id, sm_goals_))
 
-        result = system.step(goals, regions)
+        filtered_lm_goals, filtered_sm_goals = system.filter_goals(
+            lm_goals, sm_goals, regions
+        )
 
-        mock_goal_filter.assert_called_once_with(sentinel.grid, goals)
-        self.assertEqual(result, mock_goal_filter.return_value)
+        for lm_id, lm_goals_ in lm_goal_calls:
+            mock_goal_filter.assert_any_call(sentinel.grid, lm_goals_)
+            self.assertIs(filtered_lm_goals[lm_id], mock_goal_filter.return_value)
+        for sm_id, sm_goals_ in sm_goal_calls:
+            mock_goal_filter.assert_any_call(sentinel.grid, sm_goals_)
+            self.assertIs(filtered_sm_goals[sm_id], mock_goal_filter.return_value)
 
     @given(grid=strategies.default_voxel_grid())
     def test_reset_sets_grid_to_empty(self, grid: VoxelGrid) -> None:

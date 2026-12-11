@@ -16,7 +16,7 @@ from typing import Any, Protocol
 import numpy as np
 import numpy.typing as npt
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.monty import ExperimentMonty
@@ -64,12 +64,22 @@ class Observations(dict[AgentID, AgentObservations]):
 class RuntimeMonty(Protocol):
     """Runtime interface to Monty."""
 
+    _recurrent_steps: int
+
+    def attention_filter_sm_percepts(self) -> None:
+        """Filter sensor module percepts based on attention."""
+        ...
+
+    def attention_filter_goals(self) -> None:
+        """Filter goals based on attention."""
+        ...
+
     def step(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
+    ) -> Sequence[Action]:
         """Take a matching, exploratory, or custom user-defined step.
 
         Step taken depends on the value of self.step_type.
@@ -89,7 +99,7 @@ class RuntimeMonty(Protocol):
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
+    ) -> Sequence[Action]:
         """Take a step of the sensors and motor system only.
 
         This skips stepping the learning modules.
@@ -104,13 +114,62 @@ class RuntimeMonty(Protocol):
         """
         ...
 
-    def aggregate_sensory_inputs(
+    def path_integrate(self) -> None:
+        """Perform path integration based on current observations and proprioception."""
+        ...
+
+    def learning_modules_receive(
+        self, ctx: RuntimeContext, include_sm_percepts: bool = False
+    ) -> None:
+        """Learning modules receive and process messages.
+
+        Args:
+            ctx: The runtime context.
+            include_sm_percepts: Whether to include sensor module percepts.
+        """
+        ...
+
+    def learning_modules_message(self, ctx: RuntimeContext) -> None:
+        """Learning modules send out messages.
+
+        Args:
+            ctx: The runtime context.
+        """
+        ...
+
+    def learning_modules_vote(self) -> None:
+        """Execute learning module voting. TODO: Fix voting and remove this method.
+
+        Note that this is here to reproduce contemporary behavior during the transition
+        to message flow.
+        """
+        ...
+
+    def step_motor_system(
+        self,
+        ctx: RuntimeContext,
+        observations: Observations,
+        proprioceptive_state: ProprioceptiveState,
+    ) -> Sequence[Action]:
+        """Step the motor system based on current observations and proprioception.
+
+        Args:
+            ctx: The runtime context.
+            observations: The observations from the environment.
+            proprioceptive_state: The proprioceptive state from the environment.
+
+        Returns:
+            A sequence of actions to be executed by the motor system.
+        """
+        ...
+
+    def step_sensor_modules(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> None:
-        """Receive data from environment, organize on a per sensor module basis.
+        """Receive and process raw observations from the environment.
 
         Args:
             ctx: The runtime context.
@@ -129,46 +188,32 @@ class RuntimeMonty(Protocol):
 
 
 class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
-    def _matching_step(
+    def full_step(
         self,
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ):
-        """Step format for matching observations to graph.
-
-        Used during training or evaluation.
+    ) -> Sequence[Action]:
+        """Perform a Monty step.
 
         Args:
             ctx: The runtime context.
             observations: The observations from the environment.
             proprioceptive_state: The proprioceptive state from the environment.
+
+        Returns:
+            A sequence of actions to be executed by the motor system.
         """
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
-        self._step_learning_modules(ctx)
-        self._vote()
-        self._pass_goals()
-        self._step_motor_system(ctx, observations, proprioceptive_state)
-
-    def _exploratory_step(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ):
-        """Step format for adding data to an existing model.
-
-        Used only during training.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-        """
-        self.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
-        self._step_learning_modules(ctx)
-        self._pass_goals()
-        self._step_motor_system(ctx, observations, proprioceptive_state)
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
+        self.path_integrate()
+        for step in range(self._recurrent_steps):
+            is_first_step = step == 0
+            self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
+            self.learning_modules_message(ctx)
+            self.learning_modules_vote()
+        self.attention_filter_goals()
+        return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     @abc.abstractmethod
     def step(
@@ -176,7 +221,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
+    ) -> Sequence[Action]:
         pass
 
     @abc.abstractmethod
@@ -185,61 +230,8 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         ctx: RuntimeContext,
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
-    ) -> list[Action]:
+    ) -> Sequence[Action]:
         pass
-
-    @abc.abstractmethod
-    def aggregate_sensory_inputs(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ) -> None:
-        pass
-
-    @abc.abstractmethod
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        """Pass data from SMs to LMs, and have each LM take a step.
-
-        LM step type depends on self.step_type.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _vote(self):
-        """Share information across learning modules.
-
-        Use LM.send_out_vote and LM.receive_votes.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _pass_goals(self):
-        """Pass goals in the network between learning-modules.
-
-        Aggregate any goals for sending to the motor-system.
-        """
-        pass
-
-    @abc.abstractmethod
-    def _step_motor_system(
-        self,
-        ctx: RuntimeContext,
-        observations: Observations,
-        proprioceptive_state: ProprioceptiveState,
-    ):
-        """Step the motor system.
-
-        Args:
-            ctx: The runtime context.
-            observations: The observations from the environment.
-            proprioceptive_state: The proprioceptive state from the environment.
-        """
-        pass
-
-    ###
-    # Saving, loading, and logging
-    ###
 
     @abc.abstractmethod
     def state_dict(self) -> Memento:
@@ -285,26 +277,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
 class RuntimeLearningModule(Protocol):
     """Monty runtime interface to a Learning Module."""
 
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        """Matching / inference step called inside of monty._step_learning_modules.
-
-        Args:
-            ctx: The runtime context.
-            percepts: The percepts intended for this learning module.
-        """
-        ...
-
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
-        """Model building step called inside of monty._step_learning_modules.
-
-        Args:
-            ctx: The runtime context.
-            percepts: The percepts intended for this learning module.
-        """
-        ...
-
     def receive_votes(self, votes: Collection[Any]) -> None:
         """Process inbound voting data.
 
@@ -348,6 +320,58 @@ class RuntimeLearningModule(Protocol):
         """
         ...
 
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        """Integrate path information from location messages.
+
+        Args:
+            messages: A collection of location messages to integrate.
+        """
+        ...
+
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],
+        lm_votes: Collection[Message],
+    ) -> None:
+        """Receive and process messages.
+
+        Args:
+            ctx: The runtime context.
+            sm_percepts: Percepts from sensor modules.
+            lm_percepts: Percepts from learning modules.
+            lm_contexts: Contexts from learning modules.
+            lm_votes: Votes from learning modules.
+        """
+        ...
+
+    def message(
+        self,
+        ctx: RuntimeContext,
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        """Send out messages.
+
+        Args:
+            ctx: The runtime context.
+
+        Returns:
+            (contexts, percept, votes, goals, region):
+                contexts: list of (input_channel, context) tuples
+                percept: percept message, if any
+                votes: list of vote messages
+                goals: list of proposed goals
+                region: the attention region
+        """
+        ...
+
 
 class LearningModule(
     RuntimeLearningModule, Snapshotable, ExperimentLearningModule, metaclass=abc.ABCMeta
@@ -376,19 +400,6 @@ class LearningModule(
 
     @abc.abstractmethod
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        pass
-
-    ###
-    # Methods that define the algorithm
-    ###
-    @abc.abstractmethod
-    def matching_step(self, ctx: RuntimeContext, percepts: Sequence[Message]) -> None:
-        pass
-
-    @abc.abstractmethod
-    def exploratory_step(
-        self, ctx: RuntimeContext, percepts: Sequence[Message]
-    ) -> None:
         pass
 
     @abc.abstractmethod

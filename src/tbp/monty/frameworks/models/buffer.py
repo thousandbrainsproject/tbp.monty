@@ -14,7 +14,7 @@ import dataclasses
 import json
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -157,8 +157,8 @@ class FeatureAtLocationBuffer:
 
         self.on_object.append(any_obs_on_obj)  # TODO S: remove?
 
-    def append_input_percepts(self, input_percept: Message) -> None:
-        self.input_percepts.append(input_percept)
+    def append_input_percepts(self, input_percepts: Collection[Message]) -> None:
+        self.input_percepts.append(input_percepts)
 
     def update_stats(self, stats, update_time=True, append=True, init_list=True):
         """Update statistics for this step in the episode."""
@@ -239,13 +239,13 @@ class FeatureAtLocationBuffer:
             ]
         )
 
-    def get_last_obs_processed(self):
+    def get_last_obs_processed(self) -> bool:
         """Check whether last sensation was processed by LM.
 
         Returns:
             Whether the last sensation was processed by the LM.
         """
-        if len(self) > 0:
+        if len(self) > 0 and self.stats["lm_processed_steps"]:
             return self.stats["lm_processed_steps"][-1]
         return False
 

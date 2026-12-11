@@ -10,11 +10,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from typing import Any
 
 import numpy as np
 from sklearn.neighbors import KDTree
 
+from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.models.graph_matching import GraphLM, GraphMemory
 from tbp.monty.frameworks.utils.graph_matching_utils import (
@@ -30,6 +32,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     rotate_pose_vectors,
 )
 from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tbp.monty.runtime import is_location_only_step
 
 __all__ = ["FeatureGraphLM", "FeatureGraphMemory"]
 
@@ -120,6 +123,85 @@ class FeatureGraphLM(GraphLM):
     def reset_stm(self) -> None:
         super().reset_stm()
         self._init_FeatureGraphLM()
+
+    def receive(
+        self,
+        ctx: RuntimeContext,
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],  # noqa: ARG002
+    ) -> None:
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            self.add_lm_processing_to_buffer_stats(lm_processed=False)
+            self.stepwise_targets_list.append(self.stepwise_target_object)
+            return
+
+        first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*lm_percepts, *sm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
+        buffer_data = self._add_displacements(percepts)
+        self.buffer.append(buffer_data)
+        self.buffer.append_input_percepts(percepts)
+
+        if first_movement_detected:
+            logger.debug("performing matching step.")
+        else:
+            logger.debug("we have not moved yet.")
+
+        feature_percepts = [p for p in percepts if p.process_features_in_lm]
+
+        self._compute_possible_matches(
+            ctx, feature_percepts, first_movement_detected=first_movement_detected
+        )
+
+        if len(self.get_possible_matches()) == 0:
+            self.set_individual_ts(terminal_state="no_match")
+
+        if self.gsg is not None:
+            self.gsg.step(ctx, feature_percepts)
+
+        stats = self.collect_stats_to_save()
+        self.buffer.update_stats(stats, append=self.has_detailed_logger)
+
+        # TODO: Fix voting, currently there is no common voting message format
+        #       This is where voting handling would go.
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def message(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> tuple[
+        list[tuple[str, Message]],
+        Message | None,
+        list[Message],
+        list[Goal],
+        AttentionRegion,
+    ]:
+        contexts: list[tuple[str, Message]] = []
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        votes = self.send_out_vote()
+
+        goals = (
+            self.gsg.output_goals()
+            if self.buffer.get_last_obs_processed() and self.gsg is not None
+            else []
+        )
+
+        region = (
+            AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+            if goals
+            else AttentionRegion.empty()
+        )
+
+        # TODO: Fix voting, current there is no common voting message format
+        return contexts, percept, votes, goals, region
 
     def send_out_vote(self):
         """Send out list of objects that are not possible matches.
