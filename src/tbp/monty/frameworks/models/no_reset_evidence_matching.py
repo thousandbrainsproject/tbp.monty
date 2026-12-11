@@ -15,7 +15,6 @@ from collections.abc import Collection, Sequence
 import numpy as np
 
 from tbp.monty.cmp import Location, Message, location_mean
-from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.environments.environment import SemanticID
 from tbp.monty.frameworks.models.evidence_matching.burst_sampling import (
@@ -31,7 +30,6 @@ from tbp.monty.frameworks.models.mixins.no_reset_evidence import (
     TheoreticalLimitLMLoggingMixin,
 )
 from tbp.monty.memento import Memento
-from tbp.monty.runtime import is_location_only_step
 
 __all__ = ["MontyForNoResetEvidenceGraphMatching", "NoResetEvidenceGraphLM"]
 
