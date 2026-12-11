@@ -297,8 +297,8 @@ class MontyBase(Monty):
         )
 
     def attention_filter_goals(self) -> None:
-        # TODO: Once attention_filter_percets incorporates sm_regions, we probably should
-        #       not include them again here.
+        # TODO: Once attention_filter_percets incorporates sm_regions, we probably
+        #       should not include them again here.
         regions = [*self._sm_regions.values(), *self._lm_regions.values()]
         self._sm_goals, self._lm_goals = self._attention_system.filter_goals(
             self._sm_goals, self._lm_goals, regions
