@@ -451,26 +451,21 @@ def surface_normal_total_least_squares(
         p_mean = 1 / n_points * np.mean(x_mat, axis=0, keepdims=True).T
         m_mat = 1 / n_points * np.matmul(x_mat.T, x_mat) - np.matmul(p_mean, p_mean.T)
 
-        try:
-            # `m_mat` is real and symmetric, so `eigh` applies. It returns real
-            # eigenvalues in ascending order.
-            eig_val, eig_vec = np.linalg.eigh(m_mat)
-            if _is_degenerate_patch(eig_val):
-                logger.debug("Degenerate patch: no valid surface normal.")
-                return n_dir, valid_sn
+        # `m_mat` is real and symmetric, so `eigh` applies. It returns real
+        # eigenvalues in ascending order.
+        eig_val, eig_vec = np.linalg.eigh(m_mat)
+        if _is_degenerate_patch(eig_val):
+            logger.debug("Degenerate patch: no valid surface normal.")
+            return n_dir, valid_sn
 
-            # The eigenvector with the smallest eigenvalue is the direction of
-            # minimum point-cloud variation: the normal to the best-fit plane.
-            n_dir = eig_vec[:, 0]
-            valid_sn = True
+        # The eigenvector with the smallest eigenvalue is the direction of
+        # minimum point-cloud variation: the normal to the best-fit plane.
+        n_dir = eig_vec[:, 0]
+        valid_sn = True
 
-            # Align SN with viewing direction
-            if np.dot(view_dir, n_dir) < 0:
-                n_dir *= -1
-        except np.linalg.LinAlgError:
-            logger.debug(
-                "Warning : Non-diagonalizable matrix for surface normal estimation!"
-            )
+        # Align SN with viewing direction
+        if np.dot(view_dir, n_dir) < 0:
+            n_dir *= -1
 
     # Patch center does not lie on an object
     else:
