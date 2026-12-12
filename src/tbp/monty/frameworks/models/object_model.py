@@ -14,7 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
 import numpy as np
 import numpy.typing as npt
@@ -160,27 +160,31 @@ class GraphObjectModel(ObjectModel):
         return None
 
     @property
-    def norm(self):
+    def norm(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None:
             return self._graph.norm
+        return None
 
     @property
-    def feature_mapping(self):
+    def feature_mapping(self) -> dict[str, list[int]] | None:
         if self._graph is not None:
             return self._graph.feature_mapping
+        return None
 
     @property
-    def edge_index(self):
+    def edge_index(self) -> npt.NDArray[np.int64] | None:
         if self._graph is not None and hasattr(self._graph, "edge_index"):
             return self._graph.edge_index
+        return None
 
     @property
-    def edge_attr(self):
+    def edge_attr(self) -> npt.NDArray[np.floating] | None:
         if self._graph is not None and hasattr(self._graph, "edge_attr"):
             return self._graph.edge_attr
+        return None
 
     @property
-    def num_nodes(self):
+    def num_nodes(self) -> int:
         return len(self._graph.pos)
 
     @property
@@ -188,20 +192,21 @@ class GraphObjectModel(ObjectModel):
         return self._graph.num_features
 
     @property
-    def feature_ids_in_graph(self):
+    def feature_ids_in_graph(self) -> Collection[str] | None:
         if self._graph is not None:
             return self._graph.feature_mapping.keys()
+        return None
 
-    def set_graph(self, graph):
+    def set_graph(self, graph: NumpyGraph) -> None:
         """Set self._graph property with given graph (i.e. from pretraining)."""
         self._graph = graph
 
-    def get_values_for_feature(self, feature):
+    def get_values_for_feature(self, feature: str) -> npt.NDArray[np.floating]:
         start, end = self.feature_mapping[feature]
         return self.x[:, start:end]
 
     # ------------------ Logging & Saving ----------------------
-    def __repr__(self):
+    def __repr__(self) -> str:
         """Return a string representation of the object."""
         if self._graph is not None:
             return self._graph.__repr__()
@@ -539,12 +544,13 @@ class GridObjectModel(ObjectModel):
         return None
 
     @property
-    def feature_mapping(self):
+    def feature_mapping(self) -> dict[str, list[int]] | None:
         if self._graph is not None:
             return self._graph.feature_mapping
+        return None
 
     @property
-    def num_nodes(self):
+    def num_nodes(self) -> int:
         return len(self._graph.pos) if self._graph is not None else 0
 
     @property
@@ -552,15 +558,16 @@ class GridObjectModel(ObjectModel):
         return self._graph.num_features
 
     @property
-    def feature_ids_in_graph(self):
+    def feature_ids_in_graph(self) -> Collection[str] | None:
         if self._graph is not None:
             return self._graph.feature_mapping.keys()
+        return None
 
-    def get_values_for_feature(self, feature):
+    def get_values_for_feature(self, feature: str) -> npt.NDArray[np.floating]:
         start, end = self.feature_mapping[feature]
         return self.x[:, start:end]
 
-    def set_graph(self, graph):
+    def set_graph(self, graph: NumpyGraph) -> None:
         """Set self._graph property from the given graph."""
         if self.use_original_graph:
             # Just use pretrained graph. Do not use grids to constrain nodes.
