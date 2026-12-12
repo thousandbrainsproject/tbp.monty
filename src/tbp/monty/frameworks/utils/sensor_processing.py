@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 FLAT_THRESHOLD = 0.001
 
 MIN_RELATIVE_EIGENVALUE_GAP = 1e-6
+INVALID_SURFACE_NORMAL = np.array([0.0, 0.0, 1.0])
 
 
 def arc_from_projection(
@@ -425,7 +426,8 @@ def surface_normal_total_least_squares(
     Fits a plane to the on-object points near the patch center by total least
     squares: the plane passes through the points' centroid, and its normal is the
     direction in which the points spread the least, i.e. the eigenvector of their
-    covariance matrix with the smallest eigenvalue.
+    covariance matrix with the smallest eigenvalue. `np.linalg.eigh` sorts the
+    eigenvalues in ascending order, so that is the first eigenvector.
 
     Args:
         point_cloud: Points of the full square patch in world coordinates and
@@ -438,40 +440,32 @@ def surface_normal_total_least_squares(
             of the center equal to the patch width divided by this value.
 
     Returns:
-        surface_normal: Unit surface normal facing the sensor, or [0, 0, 1] if
-            there is no valid surface normal.
+        surface_normal: Unit surface normal facing the sensor, or
+            INVALID_SURFACE_NORMAL if there is no valid surface normal.
         is_valid: Whether the surface normal is valid, i.e. uniquely determined
             by the patch. It is not when the patch center is off the object or
             the patch is degenerate (see `_is_degenerate_patch`).
     """
-    # Initialize returned values for the failure cases
-    surface_normal = np.array([0.0, 0.0, 1.0])
-    is_valid = False
+    is_center_on_object = point_cloud[center_index, 3] > 0
+    if not is_center_on_object:
+        logger.debug("Patch center is off the object: no valid surface normal.")
+        return INVALID_SURFACE_NORMAL, False
 
-    # Make sure that patch center is on the object
-    if point_cloud[center_index, 3] > 0:
-        neighbors = on_object_points_near_center(
-            point_cloud, center_index, neighbor_patch_frac
-        )
-        covariance = np.cov(neighbors, rowvar=False, bias=True)
+    neighbors = on_object_points_near_center(
+        point_cloud, center_index, neighbor_patch_frac
+    )
+    covariance = np.cov(neighbors, rowvar=False, bias=True)
+    eigenvalues, eigenvectors = np.linalg.eigh(covariance)
+    if _is_degenerate_patch(eigenvalues):
+        logger.debug("Degenerate patch: no valid surface normal.")
+        return INVALID_SURFACE_NORMAL, False
 
-        # `eigh` returns the eigenvalues in ascending order.
-        eigenvalues, eigenvectors = np.linalg.eigh(covariance)
-        if _is_degenerate_patch(eigenvalues):
-            logger.debug("Degenerate patch: no valid surface normal.")
-            return surface_normal, is_valid
-
-        surface_normal = eigenvectors[:, 0]
-        is_valid = True
-
-        if np.dot(surface_normal, direction_to_sensor) < 0:
-            surface_normal *= -1
-
-    # Patch center does not lie on an object
-    else:
-        logger.debug("Warning : Patch center does not lie on an object!")
-
-    return surface_normal, is_valid
+    surface_normal = eigenvectors[:, 0]
+    # An eigenvector's sign is arbitrary; pick the one facing the sensor, which is
+    # the side of the surface the sensor sees.
+    if np.dot(surface_normal, direction_to_sensor) < 0:
+        surface_normal = -surface_normal
+    return surface_normal, True
 
 
 # Old implementation for principal curvature extraction; refer to the
