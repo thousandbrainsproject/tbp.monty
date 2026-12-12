@@ -3,7 +3,7 @@
 defaults:
   - /monty: noresetevidencegraph
   - /monty/motor_system_config: surface_curvature_informed_goal1
-  - /monty/learning_module: noresetevidence_1lm_dod0025
+  - /monty/learning_module: noresetevidence_1lm
   - /monty/sensor_module: camera_surf_noise_raw0
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_surf_agent

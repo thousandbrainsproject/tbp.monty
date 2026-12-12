@@ -45,7 +45,8 @@ pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v15}
 # v13 : Models stored as picked NumpyGraph
 # v14 : Retrained with a rotation mean for OrientationMatrix pose vectors. From PR#1303
 # v15 : Retrained with burst sampling fixed for OrientationMatrix inputs. From PR#1344
-compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v15}
+# v16 : Compositional parents retrained without exploratory steps. From PR#1346
+compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v16}
 
 # 14 unique rotations that give good views of the object. Same rotations used
 # for supervised pretraining.
