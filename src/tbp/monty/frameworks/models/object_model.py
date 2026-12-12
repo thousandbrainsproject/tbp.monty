@@ -197,8 +197,8 @@ class GraphObjectModel(ObjectModel):
         self._graph = graph
 
     def get_values_for_feature(self, feature):
-        featue_idx = self.feature_mapping[feature]
-        return self.x[:, featue_idx[0] : featue_idx[1]]
+        start, end = self.feature_mapping[feature]
+        return self.x[:, start:end]
 
     # ------------------ Logging & Saving ----------------------
     def __repr__(self):
@@ -557,8 +557,8 @@ class GridObjectModel(ObjectModel):
             return self._graph.feature_mapping.keys()
 
     def get_values_for_feature(self, feature):
-        feature_cols = slice(*self.feature_mapping[feature])
-        return self.x[:, feature_cols]
+        start, end = self.feature_mapping[feature]
+        return self.x[:, start:end]
 
     def set_graph(self, graph):
         """Set self._graph property from the given graph."""
