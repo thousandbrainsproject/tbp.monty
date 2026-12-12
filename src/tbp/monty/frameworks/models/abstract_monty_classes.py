@@ -496,8 +496,8 @@ class ObjectModel(Protocol):
         ...
 
     @property
-    def feature_ids_in_graph(self):
-        """Names of the features stored in the graph."""
+    def feature_ids_in_graph(self) -> Collection[str] | None:
+        """Names of the features stored in the graph. None if no graph is stored yet."""
         ...
 
 
