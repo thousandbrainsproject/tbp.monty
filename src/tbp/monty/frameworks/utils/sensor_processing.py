@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 FLAT_THRESHOLD = 0.001
 
+MIN_RELATIVE_EIGENVALUE_GAP = 1e-6
+
 
 def arc_from_projection(
     tangent_projection: float,
@@ -385,6 +387,29 @@ def surface_normal_ordinary_least_squares(
     return surface_normal, valid_sn
 
 
+def _is_degenerate_patch(eigenvalues: npt.NDArray[np.float64]) -> bool:
+    """Tell whether a patch has no unique best-fit plane.
+
+    The surface normal is the direction of least spread of the patch's points. It
+    is unique only when the smallest eigenvalue of their covariance is separated
+    from the middle one. Fewer than three points, or points on one line, have no
+    such separation.
+
+    Args:
+        eigenvalues: The three eigenvalues of the points' covariance matrix, in
+            ascending order.
+
+    Returns:
+        True if the gap between the two smallest eigenvalues, relative to the
+        largest, is at most MIN_RELATIVE_EIGENVALUE_GAP, or if the points have
+        no spread at all.
+    """
+    smallest, middle, largest = eigenvalues
+    if largest <= 0:
+        return True
+    return bool((middle - smallest) <= MIN_RELATIVE_EIGENVALUE_GAP * largest)
+
+
 def surface_normal_total_least_squares(
     point_cloud_base, center_id, view_dir, neighbor_patch_frac=3.2
 ):
@@ -426,28 +451,17 @@ def surface_normal_total_least_squares(
         p_mean = 1 / n_points * np.mean(x_mat, axis=0, keepdims=True).T
         m_mat = 1 / n_points * np.matmul(x_mat.T, x_mat) - np.matmul(p_mean, p_mean.T)
 
-        # The matrix `m_mat` must be real and symmetric as both `x_mat.T @ x_mat`
-        # and `p_mean @ p_mean.T` are symmetric by construction. This follows
-        # from the spectral theorem.
-        if not np.allclose(m_mat, m_mat.T):
-            logger.debug("Surface normal covariance matrix is not symmetric.")
-            return n_dir, valid_sn
-
         try:
-            # Find eigenvector of M with the minimum eigenvalue
-            eig_val, eig_vec = np.linalg.eig(m_mat)
-            # We know `m_mat` is real and symmetric because both `x_mat.T @ x_mat`
-            # and `p_mean @ p_mean.T` are real symmetric matrices. By the
-            # spectral theorem, its eigenvalues are real, and it admits an
-            # orthonormal basis of real eigenvectors, so discarding the zero
-            # imaginary components is safe.
-            assert np.isreal(eig_val).all() and np.isreal(eig_vec).all()
-            eig_val = np.real(eig_val)
-            eig_vec = np.real(eig_vec)
+            # `m_mat` is real and symmetric, so `eigh` applies. It returns real
+            # eigenvalues in ascending order.
+            eig_val, eig_vec = np.linalg.eigh(m_mat)
+            if _is_degenerate_patch(eig_val):
+                logger.debug("Degenerate patch: no valid surface normal.")
+                return n_dir, valid_sn
 
             # The eigenvector with the smallest eigenvalue is the direction of
             # minimum point-cloud variation: the normal to the best-fit plane.
-            n_dir = eig_vec[:, np.argmin(eig_val)]
+            n_dir = eig_vec[:, 0]
             valid_sn = True
 
             # Align SN with viewing direction

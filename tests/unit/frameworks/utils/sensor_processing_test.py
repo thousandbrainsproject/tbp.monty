@@ -263,6 +263,16 @@ def flat_patch(rotation: Rotation) -> npt.NDArray[np.float64]:
     return np.column_stack([rotation.apply(locations), np.ones(x.size)])
 
 
+def keep_on_object(
+    patch: npt.NDArray[np.float64], pixel_indices: list[int]
+) -> npt.NDArray[np.float64]:
+    """Return a copy of the patch where only the given pixels are on the object."""
+    result = patch.copy()
+    result[:, 3] = 0
+    result[pixel_indices, 3] = 1
+    return result
+
+
 class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
     @given(
         rotation=rotation_objs,
@@ -301,6 +311,36 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
     def test_patch_center_off_object_has_no_valid_surface_normal(self) -> None:
         patch = flat_patch(TILTED)
         patch[PATCH_CENTER_INDEX, 3] = 0
+
+        _, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+        )
+
+        assert not is_valid
+
+    def test_single_on_object_point_has_no_valid_surface_normal(self) -> None:
+        patch = keep_on_object(flat_patch(TILTED), [PATCH_CENTER_INDEX])
+
+        _, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+        )
+
+        assert not is_valid
+
+    def test_two_on_object_points_have_no_valid_surface_normal(self) -> None:
+        patch = keep_on_object(
+            flat_patch(TILTED), [PATCH_CENTER_INDEX, PATCH_CENTER_INDEX + 1]
+        )
+
+        _, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+        )
+
+        assert not is_valid
+
+    def test_collinear_on_object_points_have_no_valid_surface_normal(self) -> None:
+        center_row = [PATCH_CENTER_INDEX + offset for offset in range(-4, 5)]
+        patch = keep_on_object(flat_patch(TILTED), center_row)
 
         _, is_valid = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
