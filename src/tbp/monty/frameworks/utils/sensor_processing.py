@@ -343,12 +343,16 @@ def surface_normal_ordinary_least_squares(
             to True. An invalid surface normal means there were not enough points in
             the patch to make any estimate of the surface normal.
     """
-    point_cloud = sensor_frame_data.copy()
     # Make sure that patch center is on the object
-    if point_cloud[center_id, 3] > 0:
+    if sensor_frame_data[center_id, 3] > 0:
         # Define local neighborhood for least-squares fitting
         # Only use neighbors that lie on an object to extract surface normals
-        neighbors_on_obj = center_neighbors(point_cloud, center_id, neighbor_patch_frac)
+        neighbors_on_obj = (
+            on_object_points_near_center(
+                sensor_frame_data, center_id, neighbor_patch_frac
+            )
+            - sensor_frame_data[center_id, :3]
+        )
 
         # Solve linear least-square regression: X^{T}X w = X^{T}y <==> Aw = b
         x_mat = neighbors_on_obj.copy()
@@ -433,17 +437,15 @@ def surface_normal_total_least_squares(
             to True. An invalid surface normal means there were not enough points in
             the patch to make any estimate of the surface normal.
     """
-    point_cloud = point_cloud_base.copy()
-
     # Initialize returned values for the failure cases
     n_dir = np.array([0.0, 0.0, 1.0])
     valid_sn = False
 
     # Make sure that patch center is on the object
-    if point_cloud[center_id, 3] > 0:
-        # Define local neighborhood for least-squares fitting
-        # Only use neighbors that lie on an object to extract surface normals
-        neighbors_on_obj = center_neighbors(point_cloud, center_id, neighbor_patch_frac)
+    if point_cloud_base[center_id, 3] > 0:
+        neighbors_on_obj = on_object_points_near_center(
+            point_cloud_base, center_id, neighbor_patch_frac
+        )
 
         # Covariance about the centroid, with rows as points and normalized by
         # the number of points so that a single point gives the zero matrix.
@@ -756,31 +758,33 @@ def principal_curvatures(
     return k1, k2, pc1_dir, pc2_dir, valid_pc
 
 
-def center_neighbors(point_cloud, center_id, neighbor_patch_frac):
-    """Get neighbors within a given neighborhood of the patch center.
+def on_object_points_near_center(
+    point_cloud: npt.NDArray[np.float64],
+    center_index: int,
+    neighbor_patch_frac: float,
+) -> npt.NDArray[np.float64]:
+    """Select the on-object points within a pixel radius of the patch center.
+
+    Args:
+        point_cloud: Points of a square patch in row-major pixel order, with
+            shape (n_points, 4). Columns are x, y, z and a semantic ID that is
+            positive for points on an object.
+        center_index: Index of the patch's center point in the point cloud.
+        neighbor_patch_frac: The radius, in pixels, is the patch width divided
+            by this value.
 
     Returns:
-        Locations and semantic IDs of all points within a given neighborhood of the
-        patch center that lie on an object.
+        Locations of the selected points, with shape (n_selected, 3).
     """
-    # Set patch center as origin of coordinate frame
-    point_cloud[:, :3] -= point_cloud[center_id, :3]
-
-    # Extract high-level parameters
     n_points = point_cloud.shape[0]
     patch_width = int(np.sqrt(n_points))
-    neighbor_radius = patch_width / neighbor_patch_frac
+    radius = patch_width / neighbor_patch_frac
 
-    # Compute pixel distances to patch center (in pixel space).
-    dist_to_center = pixel_dist_to_center(n_points, patch_width, center_id)
-
-    # Use distances to define local neighborhood.
-    is_neighbor = dist_to_center <= neighbor_radius
-    neighbors_idx = is_neighbor.reshape((n_points,))
-    neighbors = point_cloud[neighbors_idx, :]
-
-    # Filter out points that do not lie on an object
-    return neighbors[neighbors[:, 3] > 0, :3]
+    is_near_center = (
+        pixel_dist_to_center(n_points, patch_width, center_index) <= radius
+    ).reshape(n_points)
+    is_on_object = point_cloud[:, 3] > 0
+    return point_cloud[is_near_center & is_on_object, :3]
 
 
 def weight_matrix(n_points, center_id, neighbor_patch_frac=2.13):
