@@ -415,62 +415,63 @@ def _is_degenerate_patch(eigenvalues: npt.NDArray[np.float64]) -> bool:
 
 
 def surface_normal_total_least_squares(
-    point_cloud_base, center_id, view_dir, neighbor_patch_frac=3.2
-):
-    """Extracts the surface normal direction from a noisy point-cloud.
+    point_cloud: npt.NDArray[np.float64],
+    center_index: int,
+    direction_to_sensor: npt.NDArray[np.float64],
+    neighbor_patch_frac: float = 3.2,
+) -> tuple[npt.NDArray[np.float64], bool]:
+    """Estimate the surface normal at the center of a sensor patch.
 
-    Uses total least-squares fitting. Error minimization is independent of the view
-    direction.
+    Fits a plane to the on-object points near the patch center by total least
+    squares: the plane passes through the points' centroid, and its normal is the
+    direction in which the points spread the least, i.e. the eigenvector of their
+    covariance matrix with the smallest eigenvalue.
 
     Args:
-        point_cloud_base: Point cloud in world coordinates (assumes the full
-            patch is provided, i.e., no preliminary filtering of off-object points).
-        center_id: ID of the center point in the point cloud.
-        view_dir: Viewing direction used to adjust the sign of the estimated
-            surface normal.
-        neighbor_patch_frac: Fraction of the patch width that defines the
-            local neighborhood within which to perform the least-squares fitting.
+        point_cloud: Points of the full square patch in world coordinates and
+            row-major pixel order, with shape (n_points, 4). Columns are x, y, z
+            and a semantic ID that is positive for points on an object.
+        center_index: Index of the patch's center point in the point cloud.
+        direction_to_sensor: Direction from the surface to the sensor. The
+            returned surface normal is flipped to face it.
+        neighbor_patch_frac: The points used for the fit lie within a pixel radius
+            of the center equal to the patch width divided by this value.
 
     Returns:
-        norm: Estimated surface normal at the center of the patch.
-        valid_sn: Boolean indicating whether the surface normal was valid; defaults
-            to True. An invalid surface normal means there were not enough points in
-            the patch to make any estimate of the surface normal.
+        surface_normal: Unit surface normal facing the sensor, or [0, 0, 1] if
+            there is no valid surface normal.
+        is_valid: Whether the surface normal is valid, i.e. uniquely determined
+            by the patch. It is not when the patch center is off the object or
+            the patch is degenerate (see `_is_degenerate_patch`).
     """
     # Initialize returned values for the failure cases
-    n_dir = np.array([0.0, 0.0, 1.0])
-    valid_sn = False
+    surface_normal = np.array([0.0, 0.0, 1.0])
+    is_valid = False
 
     # Make sure that patch center is on the object
-    if point_cloud_base[center_id, 3] > 0:
-        neighbors_on_obj = on_object_points_near_center(
-            point_cloud_base, center_id, neighbor_patch_frac
+    if point_cloud[center_index, 3] > 0:
+        neighbors = on_object_points_near_center(
+            point_cloud, center_index, neighbor_patch_frac
         )
-
-        # Covariance about the centroid, with rows as points and normalized by
-        # the number of points so that a single point gives the zero matrix.
-        covariance = np.cov(neighbors_on_obj, rowvar=False, bias=True)
+        covariance = np.cov(neighbors, rowvar=False, bias=True)
 
         # `eigh` returns the eigenvalues in ascending order.
-        eig_val, eig_vec = np.linalg.eigh(covariance)
-        if _is_degenerate_patch(eig_val):
+        eigenvalues, eigenvectors = np.linalg.eigh(covariance)
+        if _is_degenerate_patch(eigenvalues):
             logger.debug("Degenerate patch: no valid surface normal.")
-            return n_dir, valid_sn
+            return surface_normal, is_valid
 
-        # The eigenvector with the smallest eigenvalue is the direction of
-        # minimum point-cloud variation: the normal to the best-fit plane.
-        n_dir = eig_vec[:, 0]
-        valid_sn = True
+        surface_normal = eigenvectors[:, 0]
+        is_valid = True
 
-        # Align SN with viewing direction
-        if np.dot(view_dir, n_dir) < 0:
-            n_dir *= -1
+        if np.dot(surface_normal, direction_to_sensor) < 0:
+            surface_normal *= -1
 
     # Patch center does not lie on an object
     else:
         logger.debug("Warning : Patch center does not lie on an object!")
 
-    return n_dir, valid_sn
+    return surface_normal, is_valid
 
 
 # Old implementation for principal curvature extraction; refer to the
