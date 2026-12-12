@@ -347,3 +347,22 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         )
 
         assert not is_valid
+
+    def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(self) -> None:
+        plane_normal = TILTED.apply([0.0, 0.0, 1.0])
+        left_half = [
+            index
+            for index in range(PATCH_WIDTH**2)
+            if index % PATCH_WIDTH <= PATCH_WIDTH // 2
+        ]
+        patch = keep_on_object(flat_patch(TILTED), left_half)
+        patch[PATCH_CENTER_INDEX, :3] += 0.5 * PIXEL_SPACING * plane_normal
+
+        surface_normal, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, plane_normal
+        )
+
+        assert is_valid
+        np.testing.assert_allclose(
+            surface_normal, plane_normal, atol=NORMAL_TOLERANCE, rtol=0
+        )

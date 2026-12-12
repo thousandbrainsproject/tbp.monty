@@ -445,15 +445,12 @@ def surface_normal_total_least_squares(
         # Only use neighbors that lie on an object to extract surface normals
         neighbors_on_obj = center_neighbors(point_cloud, center_id, neighbor_patch_frac)
 
-        # Compute matrix M and p_mean for TLS regression
-        n_points = neighbors_on_obj.shape[0]
-        x_mat = neighbors_on_obj.copy()
-        p_mean = 1 / n_points * np.mean(x_mat, axis=0, keepdims=True).T
-        m_mat = 1 / n_points * np.matmul(x_mat.T, x_mat) - np.matmul(p_mean, p_mean.T)
+        # Covariance about the centroid, with rows as points and normalized by
+        # the number of points so that a single point gives the zero matrix.
+        covariance = np.cov(neighbors_on_obj, rowvar=False, bias=True)
 
-        # `m_mat` is real and symmetric, so `eigh` applies. It returns real
-        # eigenvalues in ascending order.
-        eig_val, eig_vec = np.linalg.eigh(m_mat)
+        # `eigh` returns the eigenvalues in ascending order.
+        eig_val, eig_vec = np.linalg.eigh(covariance)
         if _is_degenerate_patch(eig_val):
             logger.debug("Degenerate patch: no valid surface normal.")
             return n_dir, valid_sn
