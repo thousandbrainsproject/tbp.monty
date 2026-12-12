@@ -11,15 +11,18 @@ import unittest
 from unittest.mock import Mock
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
+from scipy.spatial.transform import Rotation
 
 from tbp.monty.frameworks.utils.sensor_processing import (
     FLAT_THRESHOLD,
     arc_from_projection,
     directional_curvature,
     point_pair_features,
+    surface_normal_total_least_squares,
 )
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
     normalize,
@@ -27,6 +30,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
 from tbp.monty.math import DEFAULT_TOLERANCE
 from tests.unit.frameworks.utils.spatial_arithmetics_test import (
     nonzero_orthogonal_vectors,
+    rotation_objs,
 )
 
 # Max tangent-plane displacement per step (meters).
@@ -233,3 +237,73 @@ class PointPairFeaturesTest(unittest.TestCase):
             atol=DEFAULT_TOLERANCE,
             rtol=0,
         )
+
+
+PATCH_WIDTH = 16
+PATCH_CENTER_INDEX = PATCH_WIDTH * (PATCH_WIDTH // 2) + PATCH_WIDTH // 2
+PIXEL_SPACING = 1e-4  # meters
+DEPTH_NOISE = 0.01 * PIXEL_SPACING
+NORMAL_TOLERANCE = 0.02  # per component, about 1 degree
+TILTED = Rotation.from_euler("xy", [30, -50], degrees=True)
+
+
+def flat_patch(rotation: Rotation) -> npt.NDArray[np.float64]:
+    """Return a square sensor patch whose points all lie on one plane.
+
+    The patch is a grid on the plane z = 0, rotated by `rotation`, so the plane's
+    normal is `rotation.apply([0, 0, 1])`.
+
+    Returns:
+        Point cloud of shape (PATCH_WIDTH**2, 4) in row-major pixel order. Columns
+        are x, y, z and a semantic ID, which is 1 (on object) for every point.
+    """
+    offsets = (np.arange(PATCH_WIDTH) - PATCH_WIDTH // 2) * PIXEL_SPACING
+    x, y = np.meshgrid(offsets, offsets)
+    locations = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
+    return np.column_stack([rotation.apply(locations), np.ones(x.size)])
+
+
+class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
+    @given(
+        rotation=rotation_objs,
+        sensor_side=st.sampled_from([1.0, -1.0]),
+        noise_seed=st.integers(min_value=0, max_value=2**32 - 1),
+    )
+    def test_noisy_flat_patch_returns_plane_normal_facing_the_sensor(
+        self, rotation, sensor_side, noise_seed
+    ) -> None:
+        patch = flat_patch(rotation)
+        rng = np.random.default_rng(noise_seed)
+        patch[:, :3] += rng.normal(scale=DEPTH_NOISE, size=(PATCH_WIDTH**2, 3))
+        direction_to_sensor = sensor_side * rotation.apply([0.0, 0.0, 1.0])
+
+        surface_normal, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, direction_to_sensor
+        )
+
+        assert is_valid
+        np.testing.assert_allclose(
+            surface_normal, direction_to_sensor, atol=NORMAL_TOLERANCE, rtol=0
+        )
+
+    def test_noise_free_flat_patch_returns_plane_normal(self) -> None:
+        plane_normal = TILTED.apply([0.0, 0.0, 1.0])
+
+        surface_normal, is_valid = surface_normal_total_least_squares(
+            flat_patch(TILTED), PATCH_CENTER_INDEX, plane_normal
+        )
+
+        assert is_valid
+        np.testing.assert_allclose(
+            surface_normal, plane_normal, atol=DEFAULT_TOLERANCE, rtol=0
+        )
+
+    def test_patch_center_off_object_has_no_valid_surface_normal(self) -> None:
+        patch = flat_patch(TILTED)
+        patch[PATCH_CENTER_INDEX, 3] = 0
+
+        _, is_valid = surface_normal_total_least_squares(
+            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+        )
+
+        assert not is_valid
