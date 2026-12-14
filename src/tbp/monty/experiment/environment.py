@@ -26,7 +26,6 @@ from tbp.monty.frameworks.environment_utils.transforms import (
     TransformContext,
 )
 from tbp.monty.frameworks.environments.environment import (
-    ObjectID,
     SemanticID,
     SimulatedObjectEnvironment,
 )
@@ -342,7 +341,7 @@ class OneObjectPerEpisodeInterface(Interface):
 
         semantic_id = self.semantic_label_to_id[self.object_names[idx]]
         # TODO clean this up with its own specific call i.e. Law of Demeter
-        primary_target = self.env.add_object(
+        self.env.add_object(
             name=self.object_names[idx],
             position=self.object_params["position"],
             rotation=self.object_params["rotation"],
@@ -352,7 +351,6 @@ class OneObjectPerEpisodeInterface(Interface):
 
         if self.num_distractors > 0:
             self.add_distractor_objects(
-                primary_target.object_id,
                 primary_target_name=self.object_names[idx],
             )
 
@@ -370,14 +368,11 @@ class OneObjectPerEpisodeInterface(Interface):
 
     def add_distractor_objects(
         self,
-        primary_target_obj: ObjectID,
         primary_target_name: str,
     ):
         """Add arbitrarily many "distractor" objects to the environment.
 
         Args:
-            primary_target_obj : The ID of the object which is the primary target in
-                the scene.
             primary_target_name: name of the primary target object
         """
         # Sample distractor objects from those that are not the primary target; this
@@ -397,7 +392,6 @@ class OneObjectPerEpisodeInterface(Interface):
                 rotation=self.object_params["rotation"],
                 scale=self.object_params["scale"],
                 semantic_id=semantic_id,
-                primary_target_object=primary_target_obj,
             )
 
 
