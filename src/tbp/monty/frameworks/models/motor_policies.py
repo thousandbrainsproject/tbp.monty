@@ -571,7 +571,7 @@ class JumpToObserveGoal(MotorPolicy):
                 Defaults to None.
             percept: The percept from (as of this writing) the first sensor
                 module.
-            goal: The goal to jump to observe. Should not be None.
+            goal: The goal to observe.
 
         Returns:
             A MotorPolicyResult that contains the actions to take or None if the policy
