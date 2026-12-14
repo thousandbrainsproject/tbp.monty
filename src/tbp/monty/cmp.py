@@ -23,9 +23,9 @@ from tbp.monty.geometry import (
 )
 
 
-class Located(Protocol):
+class MaybeLocated(Protocol):
     @property
-    def location(self) -> npt.NDArray[np.float64]: ...
+    def location(self) -> npt.NDArray[np.float64] | None: ...
 
 
 class Location:
@@ -439,16 +439,16 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
     }
 
 
-def location_mean(messages: Collection[Located]) -> npt.NDArray[np.float64] | None:
+def location_mean(messages: Collection[MaybeLocated]) -> npt.NDArray[np.float64] | None:
     """Compute the mean location across messages.
 
     Args:
-        messages: collection of Located messages.
+        messages: collection of maybe located messages.
 
     Returns:
         The mean of the messages' locations, or None if locations is empty.
     """
-    locations = [m.location for m in messages]
+    locations = [m.location for m in messages if m.location is not None]
     if not locations:
         return None
     return np.mean(locations, axis=0)
