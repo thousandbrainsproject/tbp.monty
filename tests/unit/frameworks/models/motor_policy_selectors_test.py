@@ -110,11 +110,11 @@ class SinglePolicySelectorTest(unittest.TestCase):
 
 class DistantPolicySelectorTest(ParametrizedTestCase):
     def setUp(self):
-        self.jump_to_goal = Mock()
+        self.jump_to_observe_goal = Mock()
         self.look_at_goal = Mock()
         self.default_policy = Mock()
         self.selector = DistantPolicySelector(
-            self.jump_to_goal, self.look_at_goal, self.default_policy
+            self.jump_to_observe_goal, self.look_at_goal, self.default_policy
         )
         self.ctx = Mock()
         self.observations = Mock()
@@ -143,15 +143,15 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
         )
         self.assertIs(result, default_policy_result)
 
-    def test_returns_jump_to_goal_result_when_gsg_goal_is_present(self):
+    def test_returns_jump_to_observe_goal_result_when_gsg_goal_is_present(self):
         gsg_goal = Mock(sender_type="GSG")
         goals = [
             Mock(sender_type="SM"),
             gsg_goal,
             Mock(sender_type="SM"),
         ]
-        jump_to_goal_result = Mock(spec=MotorPolicyResult)
-        self.jump_to_goal.return_value = jump_to_goal_result
+        jump_to_observe_goal_result = Mock(spec=MotorPolicyResult)
+        self.jump_to_observe_goal.return_value = jump_to_observe_goal_result
 
         result = self.selector(
             self.ctx,
@@ -161,13 +161,13 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
             goals,
         )
 
-        self.jump_to_goal.assert_called_once_with(
+        self.jump_to_observe_goal.assert_called_once_with(
             self.ctx, self.observations, self.state, self.percept, gsg_goal
         )
-        self.assertIs(result, jump_to_goal_result)
+        self.assertIs(result, jump_to_observe_goal_result)
 
     @patch("tbp.monty.frameworks.models.motor_policy_selectors.highest_confidence_goal")
-    def test_invokes_jump_to_goal_with_highest_confidence_gsg_goal(
+    def test_invokes_jump_to_observe_goal_with_highest_confidence_gsg_goal(
         self, highest_confidence_goal_mock: Mock
     ):
         best_gsg_goal = Mock(sender_type="GSG")
@@ -179,8 +179,8 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
             Mock(sender_type="SM"),
         ]
         highest_confidence_goal_mock.return_value = best_gsg_goal
-        jump_to_goal_result = Mock(spec=MotorPolicyResult)
-        self.jump_to_goal.return_value = jump_to_goal_result
+        jump_to_observe_goal_result = Mock(spec=MotorPolicyResult)
+        self.jump_to_observe_goal.return_value = jump_to_observe_goal_result
 
         result = self.selector(
             self.ctx,
@@ -193,10 +193,10 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
         highest_confidence_goal_mock.assert_called_once_with(
             Goals([gsg_goal, best_gsg_goal])
         )
-        self.jump_to_goal.assert_called_once_with(
+        self.jump_to_observe_goal.assert_called_once_with(
             self.ctx, self.observations, self.state, self.percept, best_gsg_goal
         )
-        self.assertIs(result, jump_to_goal_result)
+        self.assertIs(result, jump_to_observe_goal_result)
 
     def test_returns_look_at_goal_result_when_only_sm_goals_are_present(self):
         goals = [
@@ -253,38 +253,38 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
         ("undo", "new_lm_goal", "new_sm_goal"),
         [
             #   undo=False, goals=[]
-            #   jump_to_goal_result: actions=[], status=READY
+            #   jump_to_observe_goal_result: actions=[], status=READY
             #   default_policy_result: actions=[...], status=READY
             #   returned: default_policy_result
             (False, False, False),
             #   undo=False, goals=[sm_goal, sm_goal, ...]
-            #   jump_to_goal_result: actions=[], status=READY
+            #   jump_to_observe_goal_result: actions=[], status=READY
             #   look_at_goal_result: actions=[...], status=READY
             #   returned: look_at_goal_result
             (False, False, True),
             #   undo=False, goals=[lm_goal, lm_goal, ...]
-            #   jump_to_goal_result: actions=[...], status=IN_PROGRESS
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=IN_PROGRESS
+            #   returned: jump_to_observe_goal_result
             (False, True, False),
             #   undo=False, goals=[lm_goal, lm_goal, sm_goal, sm_goal, ...]
-            #   jump_to_goal_result: actions=[...], status=IN_PROGRESS
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=IN_PROGRESS
+            #   returned: jump_to_observe_goal_result
             (False, True, True),
             #   undo=True, goals=[]
-            #   jump_to_goal_result: actions=[...], status=READY
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=READY
+            #   returned: jump_to_observe_goal_result
             (True, False, False),
             #   undo=True, goals=[sm_goal, sm_goal, ...]
-            #   jump_to_goal_result: actions=[...], status=READY
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=READY
+            #   returned: jump_to_observe_goal_result
             (True, False, True),
             #   undo=True, goals=[lm_goal, lm_goal, ...]
-            #   jump_to_goal_result: actions=[...], status=READY
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=READY
+            #   returned: jump_to_observe_goal_result
             (True, True, False),
             #   undo=True, goals=[lm_goal, lm_goal, sm_goal, sm_goal, ...]
-            #   jump_to_goal_result: actions=[...], status=READY
-            #   returned: jump_to_goal_result
+            #   jump_to_observe_goal_result: actions=[...], status=READY
+            #   returned: jump_to_observe_goal_result
             (True, True, True),
         ],
     )
@@ -308,7 +308,7 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
             actions=[Mock(), Mock()],
             status=PolicyStatus.IN_PROGRESS,
         )
-        self.jump_to_goal.return_value = init_result_mock
+        self.jump_to_observe_goal.return_value = init_result_mock
         highest_confidence_goal_mock.return_value = init_goal
 
         init_result = self.selector(
@@ -319,7 +319,7 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
             [init_goal],
         )
 
-        self.jump_to_goal.assert_called_once_with(
+        self.jump_to_observe_goal.assert_called_once_with(
             self.ctx,
             self.observations,
             self.state,
@@ -351,30 +351,34 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
         )
         if undo:
             jump_result = Mock(
-                name="jump_to_goal_result",
+                name="jump_to_observe_goal_result",
                 actions=[Mock(), Mock()],
                 status=PolicyStatus.READY,
             )
             expected_result = jump_result
         elif new_lm_goal:
             jump_result = Mock(
-                name="jump_to_goal_result",
+                name="jump_to_observe_goal_result",
                 actions=[Mock(), Mock()],
                 status=PolicyStatus.IN_PROGRESS,
             )
             expected_result = jump_result
         elif new_sm_goal:
             jump_result = Mock(
-                name="jump_to_goal_result", actions=[], status=PolicyStatus.READY
+                name="jump_to_observe_goal_result",
+                actions=[],
+                status=PolicyStatus.READY,
             )
             expected_result = look_at_goal_result
         else:
             jump_result = Mock(
-                name="jump_to_goal_result", actions=[], status=PolicyStatus.READY
+                name="jump_to_observe_goal_result",
+                actions=[],
+                status=PolicyStatus.READY,
             )
             expected_result = default_result
 
-        self.jump_to_goal.return_value = jump_result
+        self.jump_to_observe_goal.return_value = jump_result
         self.look_at_goal.return_value = look_at_goal_result
         self.default_policy.return_value = default_result
 
@@ -386,7 +390,7 @@ class DistantPolicySelectorTest(ParametrizedTestCase):
             goals,
         )
 
-        self.jump_to_goal.assert_called_with(
+        self.jump_to_observe_goal.assert_called_with(
             self.ctx,
             self.observations,
             self.state,
