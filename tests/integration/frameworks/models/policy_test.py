@@ -998,7 +998,7 @@ class AdvancedPolicyTest(unittest.TestCase):
             ),
         )
 
-        lm.matching_step(ctx, [Message(**fake_percept_config)])
+        lm.receive(ctx, [Message(**fake_percept_config)], [], [], [])
 
         # GSG handles computing the motor goal
         motor_goal: Goal = lm.gsg._compute_goal_for_target_loc(

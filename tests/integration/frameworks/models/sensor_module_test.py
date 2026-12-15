@@ -73,7 +73,7 @@ class SensorModuleTest(unittest.TestCase):
             exp.pre_episode()
             ctx = RuntimeContext(rng=exp.rng)
             observations, proprioceptive_state = exp.env_interface.step([])
-            exp.model.aggregate_sensory_inputs(ctx, observations, proprioceptive_state)
+            exp.model.step_sensor_modules(ctx, observations, proprioceptive_state)
 
             # Dig the features list out of the hydra config
             config = self.sensor_feature_cfg.experiment.config
@@ -83,16 +83,14 @@ class SensorModuleTest(unittest.TestCase):
                 if feature in ["pose_vectors", "pose_fully_defined", "on_object"]:
                     self.assertIn(
                         feature,
-                        exp.model.sensor_module_outputs[
-                            0
-                        ].morphological_features.keys(),
+                        exp.model._sm_percepts["patch"].morphological_features.keys(),
                         f"{feature} not returned by SM",
                     )
                 else:
                     self.assertIn(
                         feature,
-                        exp.model.sensor_module_outputs[
-                            0
+                        exp.model._sm_percepts[
+                            "patch"
                         ].non_morphological_features.keys(),
                         f"{feature} not returned by SM",
                     )

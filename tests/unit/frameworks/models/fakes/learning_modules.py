@@ -81,6 +81,7 @@ class FakeLearningModule(LearningModule):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],
         lm_votes: Collection[Message],
+        compute_possible_matches: bool = True,
     ) -> None:
         pass
 

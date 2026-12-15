@@ -352,7 +352,14 @@ class MontyBase(Monty):
 
             # TODO: Fix voting. For now, votes are delivered in learning_modules_vote()
             #       because _combine_votes does not follow cortical message convention.
-            lm.receive(ctx, sm_percepts, lm_percepts, lm_contexts, lm_votes=[])
+            lm.receive(
+                ctx,
+                sm_percepts,
+                lm_percepts,
+                lm_contexts,
+                lm_votes=[],
+                compute_possible_matches=self.step_type == "matching_step",
+            )
 
     def learning_modules_vote(self) -> None:
         """Current workaround to reproduce contemporary voting behavior.
