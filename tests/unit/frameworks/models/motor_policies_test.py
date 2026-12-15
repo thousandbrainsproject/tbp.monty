@@ -40,7 +40,7 @@ from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_policies import (
     InformedPolicyRandomWalk,
-    JumpToGoal,
+    JumpToObserveGoal,
     MotorPolicyResult,
     PolicyStatus,
     PredefinedPolicy,
@@ -224,10 +224,10 @@ class PredefinedPolicyReadActionFileTest(unittest.TestCase):
             self.assertEqual(first_occurrence, second_occurrence)
 
 
-class JumpToGoalTest(ParametrizedTestCase):
+class JumpToObserveGoalTest(ParametrizedTestCase):
     def setUp(self) -> None:
         self.agent_id = AGENT_ID
-        self.policy = JumpToGoal(
+        self.policy = JumpToObserveGoal(
             self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
         )
         self.motor_system_state = MotorSystemState(
@@ -257,7 +257,7 @@ class JumpToGoalTest(ParametrizedTestCase):
         goal_normal: np.ndarray,
         desired_object_distance: float,
     ) -> None:
-        policy = JumpToGoal(
+        policy = JumpToObserveGoal(
             agent_id=AGENT_ID,
             sensor_id=SensorID("view_finder"),
             desired_object_distance=desired_object_distance,
@@ -370,7 +370,7 @@ class JumpToGoalTest(ParametrizedTestCase):
                 "pose_vectors": DEFAULT_SURFACE_NORMAL,
             },
         )
-        policy = JumpToGoal(
+        policy = JumpToObserveGoal(
             self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
         )
         policy(
@@ -436,7 +436,7 @@ class JumpToGoalTest(ParametrizedTestCase):
         goal_normal: np.ndarray,
         desired_object_distance: float,
     ) -> None:
-        policy = JumpToGoal(
+        policy = JumpToObserveGoal(
             agent_id=AGENT_ID,
             sensor_id=SensorID("view_finder"),
             desired_object_distance=desired_object_distance,
@@ -536,7 +536,7 @@ class JumpToGoalTest(ParametrizedTestCase):
             },
         )
 
-        policy = JumpToGoal(
+        policy = JumpToObserveGoal(
             self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
         )
         policy(
