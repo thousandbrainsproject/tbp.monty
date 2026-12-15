@@ -109,7 +109,7 @@ class EvidenceLMTest(BaseGraphTest):
         )
         graph_lm.mode = ExperimentMode.TRAIN
         for observation in fake_obs:
-            graph_lm.exploratory_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
         graph_lm.detected_object = "new_object0"
         graph_lm.detected_rotation_r = None
         graph_lm.buffer.stats["detected_location_rel_body"] = (
@@ -167,7 +167,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=obj_two_target)
         for observation in fake_obs_two:
-            graph_lm.exploratory_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
         graph_lm.detected_object = obj_two_target.object_name
         graph_lm.detected_rotation_r = None
         graph_lm.buffer.stats["detected_location_rel_body"] = (
@@ -211,8 +211,7 @@ class EvidenceLMTest(BaseGraphTest):
         num_steps_checked_symmetry = 0
         for i in range(12):
             observation = fake_obs_test[i % 4]
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             # since we don't have a monty class here we have to call this check
             # manually. Usually monty class coordinates terminal condition checks and
             # updates to symmetry count.
@@ -265,8 +264,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         target_evidence = 1
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -311,8 +309,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
 
         mlh_before = copy.deepcopy(graph_lm._get_current_mlh())
         last_location_before = graph_lm.buffer.last_location.copy()
@@ -326,8 +323,8 @@ class EvidenceLMTest(BaseGraphTest):
         percept_args["process_features_in_lm"] = False
         location_only = Message(**percept_args)
 
-        graph_lm.add_lm_processing_to_buffer_stats(lm_processed=False)
-        graph_lm.matching_step(self.ctx, [location_only])
+        graph_lm.path_integrate([location_only])
+        graph_lm.receive(self.ctx, [location_only], [], [], [])
 
         mlh_after = graph_lm._get_current_mlh()
         np.testing.assert_allclose(
@@ -368,8 +365,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         target_evidence = 1
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -411,8 +407,7 @@ class EvidenceLMTest(BaseGraphTest):
         target_evidence = 1
         for observation in fake_obs_test:
             observation.location = observation.location + np.ones(3)
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -458,8 +453,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -493,8 +487,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for i, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if i < 2:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -519,8 +512,7 @@ class EvidenceLMTest(BaseGraphTest):
         # Observe 4 / 5 of the available features
         for ii in range(4):
             observation = fake_obs_test[ii]
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
 
         if not focus_on_pose:
             # Since up to now we had identical evidence for both cube and house, we give
@@ -670,8 +662,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         # We start at evidence 0 since we don't get feature evidence at initialization
         for target_evidence, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -703,8 +694,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for step, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if step == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -768,8 +758,7 @@ class EvidenceLMTest(BaseGraphTest):
             if not observation.pass_message:
                 pass
             else:
-                graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-                graph_lm.matching_step(self.ctx, [observation])
+                graph_lm.receive(self.ctx, [observation], [], [], [])
                 # If we are off the object, no evidence should be added
                 if observation.morphological_features["on_object"] != 0 and step > 0:
                     target_evidence += 2
