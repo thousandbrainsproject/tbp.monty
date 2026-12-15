@@ -1,5 +1,5 @@
 Experiment,Correct (%)|align right,Used MLH (%)|align right,Num Match Steps|align right,Rotation Error (degrees)|align right,Avg Prediction Error|align right,Run Time (mins)|align right,Num Episodes|hidden
-base_infer_cows_small_monolithic,41.35,76.69,88,51.74,0.25,19,266
-base_infer_cows_small_compositional,39.47,68.42,84,51.06,0.26,19,266
-randrot_noise_infer_cows_small_monolithic,21.05,64.74,81,104.87,0.51,13,190
-randrot_noise_infer_cows_small_compositional,22.63,60.00,78,94.93,0.53,13,190
+base_infer_cows_small_monolithic,45.49,76.32,88,41.88,0.26,21,266
+base_infer_cows_small_compositional,42.86,66.92,85,52.33,0.26,21,266
+randrot_noise_infer_cows_small_monolithic,29.47,60.53,78,116.53,0.52,14,190
+randrot_noise_infer_cows_small_compositional,27.89,61.05,77,122.11,0.52,13,190
