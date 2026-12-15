@@ -175,7 +175,6 @@ class FeatureGraphLM(GraphLM):
         # TODO: Fix voting, currently there is no common voting message format
         #       This is where voting handling would go.
 
-
     def message(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
