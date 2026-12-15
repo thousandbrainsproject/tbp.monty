@@ -29,6 +29,7 @@ from tests.strategies.goal_generators import evidence_goal_generator
 def learning_module_id(draw: st.DrawFn) -> str:
     return draw(st.text())
 
+
 @st.composite
 def evidence_graph_learning_module(  # ruff:ignore[complex-structure]
     draw: st.DrawFn,

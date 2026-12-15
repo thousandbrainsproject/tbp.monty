@@ -33,8 +33,7 @@ def evidence_goal_generator(
 
     if min_post_goal_success_steps_strategy is None:
         min_post_goal_success_steps_strategy = st.one_of(
-            st.integers(min_value=0),
-            st.just(np.inf)
+            st.integers(min_value=0), st.just(np.inf)
         )
 
     if x_percent_scale_factor_strategy is None:
