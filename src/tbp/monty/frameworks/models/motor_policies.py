@@ -51,7 +51,10 @@ from tbp.monty.frameworks.environments.positioning_procedures import (
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_system_state import AgentState, MotorSystemState
 from tbp.monty.frameworks.sensors import SensorID
-from tbp.monty.frameworks.utils.spatial_arithmetics import get_angle_beefed_up
+from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    get_angle_beefed_up,
+    normalize,
+)
 from tbp.monty.geometry import Rotation, SurfaceNormal
 from tbp.monty.math import VectorXYZ
 from tbp.monty.memento import Memento, Snapshotable
@@ -395,7 +398,7 @@ def derive_set_agent_pose_for_jump_from_goal(
     try:
         match goal.morphological_features["pose_vectors"]:
             case SurfaceNormal(value):
-                target_observed_surface_normal = value
+                target_observed_surface_normal = normalize(value)
             case _:
                 raise TypeError("Pose vectors must contain a SurfaceNormal")
     except KeyError as err:
