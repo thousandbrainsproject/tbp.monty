@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: evidencegraph
-  - /monty/motor_system_config: naive_scan_1
+  - /monty/motor_system: naive_scan_1
   - /monty/learning_module: evidence_3lm_heterarchy
   - /monty/sensor_module: 3sm_2d3d_dist_raw0
   - /monty/connectivity: 3lm_3sm_heterarchy

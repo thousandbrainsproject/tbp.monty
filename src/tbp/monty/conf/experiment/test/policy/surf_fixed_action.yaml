@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: surface
+  - /monty/motor_system: surface
   - /monty/learning_module: displacement_1lm
   - /monty/sensor_module: camera_surf
   - /monty/connectivity: 1lm_1sm
@@ -24,7 +24,7 @@ experiment:
     logging:
       run_name: ""
     monty_config:
-      motor_system_config:
+      motor_system:
         policy_selector:
           policy:
             alpha: 0.0

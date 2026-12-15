@@ -21,7 +21,7 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/surf_agent_2ob
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: surface
+  - /monty/motor_system: surface
   - /monty/learning_module: evidence_tutorial_surf_agent_2obj_unsupervised
   # We will use the default surface sensor modules
   - /monty/sensor_module: camera_surf_raw0

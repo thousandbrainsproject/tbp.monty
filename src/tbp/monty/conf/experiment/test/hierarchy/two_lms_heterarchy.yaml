@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: evidencegraph
-  - /monty/motor_system_config: naive_scan_10
+  - /monty/motor_system: naive_scan_10
   - /experiment/test/hierarchy/monty/learning_module: evidence_2lm_small
   - /experiment/test/hierarchy/monty/sensor_module: 2sm_camera_dist_d002
   - /experiment/test/hierarchy/monty/connectivity: 2lm_2sm

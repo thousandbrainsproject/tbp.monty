@@ -163,8 +163,8 @@ class AdvancedPolicyTest(unittest.TestCase):
             self.rotated_cube_view_cfg = hydra_config("rotated_cube_view")
 
             self.policy_cfg_fragment = hydra.compose(
-                config_name="monty/motor_system_config/policy/test_surface_curvature_informed"
-            ).monty.motor_system_config.policy
+                config_name="monty/motor_system/policy/test_surface_curvature_informed"
+            ).monty.motor_system.policy
 
         # ==== Setup fake observations for testing principal-curvature policies ====
         fake_sender_id = "patch"
@@ -275,11 +275,11 @@ class AdvancedPolicyTest(unittest.TestCase):
         moves forward
         """
         agent_id = self.surf_poor_initial_view_cfg.experiment.config.monty_config[
-            "motor_system_config"
+            "motor_system"
         ].policy_selector.policy.agent_id
         target_closest_point = (
             self.surf_poor_initial_view_cfg.experiment.config.monty_config[
-                "motor_system_config"
+                "motor_system"
             ].policy_selector.policy.desired_object_distance
         )
         exp = instantiate_experiment(self.surf_poor_initial_view_cfg.experiment)

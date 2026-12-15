@@ -173,7 +173,7 @@ We then integrate these sensor and learning module configs into the overall expe
 
 defaults:
   - /monty: evidencegraph
-  - /monty/motor_system_config: surface_curvature_informed_goal1
+  - /monty/motor_system: surface_curvature_informed_goal1
   - /monty/learning_module: evidence_tutorial_surf_agent_2obj
   - /monty/sensor_module: camera_tutorial_surf_agent_2obj
   - /monty/connectivity: 1lm_1sm

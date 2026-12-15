@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: base
-  - /monty/motor_system_config: base
+  - /monty/motor_system: base
   - /monty/learning_module: fake_1lm
   - /monty/sensor_module: fake
   - /monty/connectivity: test_1lm_1sm

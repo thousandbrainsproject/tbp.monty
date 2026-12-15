@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: test_predefined
+  - /monty/motor_system: test_predefined
   - /monty/learning_module: test_feature_5lm_mmd001_tol_p_hsv_pcl
   - /monty/sensor_module: 5sm_camera
   - /monty/connectivity: 5lm_5sm
