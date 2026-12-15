@@ -231,32 +231,29 @@ class EvidenceGraphLM(GraphLM):
 
     def __init__(
         self,
-        max_match_distance,
-        tolerances: dict,
-        feature_weights: dict,
-        feature_evidence_increment=1,
+        max_match_distance: float,
+        tolerances: dict[str, dict[str, Any]],
+        feature_weights: dict[str, npt.NDArray[np.float64]],
+        feature_evidence_increment: int = 1,
         evidence_threshold_config: float | str = "all",
-        vote_evidence_threshold=0.8,
-        past_weight=1,
-        present_weight=1,
-        vote_weight=1,
-        object_evidence_threshold=1,
-        x_percent_threshold=10,
-        path_similarity_threshold=0.1,
-        pose_similarity_threshold=0.35,
-        required_symmetry_evidence=5,
-        max_graph_size=0.3,  # 30cm
-        max_nodes_per_graph=2000,
-        num_model_voxels_per_dim=50,  # -> voxel size = 6mm3 (0.006)
-        use_multithreading=True,
+        vote_evidence_threshold: float = 0.8,
+        past_weight: float = 1,
+        present_weight: float = 1,
+        vote_weight: float = 1,
+        object_evidence_threshold: int = 1,
+        x_percent_threshold: int = 10,
+        path_similarity_threshold: float = 0.1,
+        pose_similarity_threshold: float = 0.35,
+        required_symmetry_evidence: int = 5,
+        max_graph_size: float = 0.3,  # 30cm
+        max_nodes_per_graph: int = 2000,
+        num_model_voxels_per_dim: int = 50,  # -> voxel size = 6mm3 (0.006)
+        use_multithreading: bool = True,
         gsg: EvidenceGoalGenerator | None = None,
         hypotheses_updater_class: type[HypothesesUpdater] = DefaultHypothesesUpdater,
-        hypotheses_updater_args: dict | None = None,
-        *args,
-        **kwargs,
+        hypotheses_updater_args: dict[str, Any] | None = None,
     ) -> None:
-        kwargs["initialize_base_modules"] = False
-        super().__init__(*args, **kwargs)
+        super().__init__(initialize_base_modules=False)
         # --- LM components ---
         self.graph_memory = EvidenceGraphMemory(
             max_nodes_per_graph=max_nodes_per_graph,

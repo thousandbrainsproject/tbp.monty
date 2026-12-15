@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -62,7 +62,7 @@ class GraphGoalGenerator(GoalGenerator):
     Note that all Goals conform to the Cortical Messaging Protocol (CMP).
     """
 
-    def __init__(self, goal_tolerances=None, **_kwargs) -> None:
+    def __init__(self, goal_tolerances: dict[str, Any] | None = None) -> None:
         """Initialize the GSG.
 
         Note: the GSG is not fully initialized until the `parent_lm` is set by the owner
@@ -466,17 +466,15 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
 
     def __init__(
         self,
-        goal_tolerances=None,
-        elapsed_steps_factor=10,
-        min_post_goal_success_steps=np.inf,
-        x_percent_scale_factor=0.75,
-        wait_growth_multiplier=2,
-        **kwargs,
+        goal_tolerances: dict[str, Any] | None = None,
+        elapsed_steps_factor: int = 10,
+        min_post_goal_success_steps: float = np.inf,
+        x_percent_scale_factor: float = 0.75,
+        wait_growth_multiplier: float = 2,
     ) -> None:
         """Initialize the Evidence GSG.
 
         Args:
-            parent_lm: ?
             goal_tolerances: ?
             elapsed_steps_factor: Factor that considers the number of elapsed
                 steps as a possible condition for initiating a hypothesis-testing Goal;
@@ -508,9 +506,8 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
                 Defaults to 0.75.
             wait_growth_multiplier: Multiplier used to increase the `wait_factor`, which
                 in turn controls how long to wait before the next jump attempt.
-            **kwargs: Additional keyword arguments.
         """
-        super().__init__(goal_tolerances, **kwargs)
+        super().__init__(goal_tolerances)
 
         self.elapsed_steps_factor = elapsed_steps_factor
         self.min_post_goal_success_steps = min_post_goal_success_steps

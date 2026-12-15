@@ -328,11 +328,10 @@ class GraphLM(LearningModule):
     primary_target: str | None
     terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"] | None
 
-    def __init__(self, initialize_base_modules=True) -> None:
+    def __init__(self, initialize_base_modules: bool = True) -> None:
         """Initialize general Learning Module based on graphs.
 
         Args:
-            rng: The random number generator.
             initialize_base_modules: Provides option to not intialize
                 the base modules if more specialized versions will be initialized in
                 child LMs. Defaults to True.
