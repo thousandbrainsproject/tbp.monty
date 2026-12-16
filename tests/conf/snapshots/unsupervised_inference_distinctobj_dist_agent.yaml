@@ -4,7 +4,7 @@ experiment:
     do_train: false
     monty_config:
       monty_class: ${monty.class:tbp.monty.frameworks.models.no_reset_evidence_matching.MontyForNoResetEvidenceGraphMatching}
-      motor_system_config:
+      motor_system:
         _target_: tbp.monty.frameworks.models.motor_system.MotorSystem
         policy_selector:
           _target_: tbp.monty.frameworks.models.motor_policy_selectors.DistantPolicySelector

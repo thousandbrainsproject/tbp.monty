@@ -25,7 +25,7 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/dist_agent_5lm
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: naive_scan_5
+  - /monty/motor_system: naive_scan_5
   - /monty/learning_module: displacement_5lm
   - /monty/sensor_module: 5sm_camera
   - /monty/connectivity: 5lm_5sm
@@ -105,7 +105,7 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/dist_agent_5lm
 
 defaults:
   - /monty: evidencegraph
-  - /monty/motor_system_config: distant_5
+  - /monty/motor_system: distant_5
   - /monty/learning_module: tutorial_evidence_5lm
   - /monty/sensor_module: 5sm_camera
   - /monty/connectivity: 5lm_5sm

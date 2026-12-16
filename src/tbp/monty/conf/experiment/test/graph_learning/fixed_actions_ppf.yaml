@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: test_predefined
+  - /monty/motor_system: test_predefined
   - /monty/learning_module: test_displacement_1lm_ppf_tol00001_rel
   - /monty/sensor_module: camera_dist
   - /monty/connectivity: 1lm_1sm
