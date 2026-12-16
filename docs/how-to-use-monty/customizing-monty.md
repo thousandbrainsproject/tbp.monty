@@ -32,7 +32,7 @@ defaults:
   - /environment: mujoco_ycb_dist_agent
   - /env_interface: eval_distinctobj_predefined
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0
+  - /env_interface/transform: depthto3d_sensor2_semantic0
   - /termination: any1_objectrecognition_t1000_e500_tot6000
   - /logging: basic_warning_wandb_monty_runs
 
