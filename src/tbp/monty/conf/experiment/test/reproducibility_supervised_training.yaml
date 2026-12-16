@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: test_predefined_supervised_training_actions
+  - /monty/motor_system: test_predefined_supervised_training_actions
   - /monty/learning_module: displacement_1lm
   - /monty/sensor_module: camera_dist_raw0
   - /monty/connectivity: 1lm_1sm

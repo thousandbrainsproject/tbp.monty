@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: naive_scan_5
+  - /monty/motor_system: naive_scan_5
   - /monty/learning_module: displacement_delta_d0001
   - /monty/sensor_module: camera_dist_raw0
   - /monty/connectivity: 1lm_1sm

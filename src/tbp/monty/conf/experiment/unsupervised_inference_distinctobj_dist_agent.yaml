@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: noresetevidencegraph
-  - /monty/motor_system_config: distant_5
+  - /monty/motor_system: distant_5
   - /monty/learning_module: noresetevidence_1lm
   - /monty/sensor_module: camera_dist_noise_raw0
   - /monty/connectivity: 1lm_1sm

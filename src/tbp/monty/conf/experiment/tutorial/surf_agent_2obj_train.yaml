@@ -4,7 +4,7 @@ defaults:
   # The Monty configuration details.
   - /monty: graph
   # The Monty motor system configuration specific to a surface agent.
-  - /monty/motor_system_config: surface_curvature_informed_5_goal0
+  - /monty/motor_system: surface_curvature_informed_5_goal0
   # The Monty learning module configuration.
   - /monty/learning_module: graph_1lm
   # The Monty sensor module configuration.

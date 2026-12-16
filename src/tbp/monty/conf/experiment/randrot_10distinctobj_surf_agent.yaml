@@ -2,7 +2,7 @@
 
 defaults:
   - /monty: evidencegraph
-  - /monty/motor_system_config: surface_curvature_informed_goal1
+  - /monty/motor_system: surface_curvature_informed_goal1
   - /monty/learning_module: evidence_1lm_nn5
   - /monty/sensor_module: camera_surf_delta
   - /monty/connectivity: 1lm_1sm
