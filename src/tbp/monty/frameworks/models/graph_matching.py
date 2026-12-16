@@ -424,7 +424,7 @@ class GraphLM(LearningModule):
 
         first_movement_detected = self._agent_moved_since_reset()
         percepts = (
-            [*lm_percepts, *sm_percepts] if sm_percepts is not None else [*lm_percepts]
+            [*sm_percepts, *lm_percepts] if sm_percepts is not None else [*lm_percepts]
         )
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
