@@ -10,7 +10,7 @@ defaults:
   - /environment: mujoco_dist_agent_sensors3_256
   - /env_interface: train_cows_large_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
-  - /env_interface/transform: gaussianblur_missing_depthto3d_sensor4_256
+  - /env_interface/transform: gaussianblur_depthto3d_sensor4_256
   - /termination: any3_any_mfgm_t3e3exp1000_t250e500tot500
   - /logging: silent_info_train
 

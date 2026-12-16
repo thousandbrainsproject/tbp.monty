@@ -134,7 +134,7 @@ defaults:
   - /environment: mujoco_ycb_surf_agent
   # The environment interface configures how the experiment controls the environment.
   - /env_interface: tutorial_train_2obj_predefined
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
   # The termination configuration decides when an episode ends.
   - /termination: any1_train_steps_3_500_tot6000
   # The logging configuration.
