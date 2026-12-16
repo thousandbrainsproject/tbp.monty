@@ -220,7 +220,7 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         # TODO: Remove this bottom-up message hack and replace with recurrent inner loop
         #       instead.
         self._lm_percepts = {
-            lm.learning_module_id: lm
+            lm.learning_module_id: p
             for lm in self.learning_modules
             if (p := lm.get_output()) is not None and p.pass_message
         }
