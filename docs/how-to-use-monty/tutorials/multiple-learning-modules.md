@@ -32,7 +32,7 @@ defaults:
   - /environment: mujoco_dist_agent_sensors5
   - /env_interface: tutorial_train_2obj_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
-  - /env_interface/transform: missing_depthto3d_sensor6
+  - /env_interface/transform: depthto3d_sensor6
   - /termination: any1_any_mfgm_t3e3exp500_naivescan_fixed5_tot6000
   - /logging: silent_warning_train
   - /telemetry: info
@@ -112,7 +112,7 @@ defaults:
   - /environment: mujoco_dist_agent_sensors5
   - /env_interface: tutorial_eval_2obj_predefined_r1
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0
-  - /env_interface/transform: missing_depthto3d_sensor6
+  - /env_interface/transform: depthto3d_sensor6
   - /termination: any3_objectrecognition_t1000_e500_tot6000
   - /logging: basic_info_monty_runs
   - /telemetry: info

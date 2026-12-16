@@ -10,7 +10,7 @@ defaults:
   - /env_interface: test_train_2obj_predefined_eval_1obj_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0
-  - /env_interface/transform: missing_depthto3d_sensor6
+  - /env_interface/transform: depthto3d_sensor6
   - /termination: test_any5_any_mfgm_t12e12exp80_t30e30tot110
   - /logging: detailed_debug_monty_runs
 
