@@ -383,11 +383,11 @@ class EvidenceGraphLM(GraphLM):
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
-        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
         # TODO: Remove this early return.
         #       It is the difference between an exploratory step and a matching step.
         if not compute_possible_matches:
+            self.add_lm_processing_to_buffer_stats(lm_processed=True)
             return
 
         if first_movement_detected:
@@ -412,6 +412,8 @@ class EvidenceGraphLM(GraphLM):
 
         # TODO: Fix voting, currently there is no common voting message format
         #       This is where voting handling would go.
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
     def message(
         self,
