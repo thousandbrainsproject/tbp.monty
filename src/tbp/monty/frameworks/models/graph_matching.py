@@ -372,7 +372,6 @@ class GraphLM(LearningModule):
         self.stepwise_targets_list = []
 
     def path_integrate(self, messages: Collection[Location]) -> None:
-        # No path integration is performed in this LM.
         pass
 
     def receive(
