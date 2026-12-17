@@ -58,7 +58,7 @@ from tbp.monty.frameworks.models.goal_generation import (
     EvidenceGoalGenerator,
 )
 from tbp.monty.frameworks.models.motor_policies import (
-    JumpToGoal,
+    JumpToObserveGoal,
     PolicyStatus,
     SurfacePolicyCurvatureInformed,
     derive_set_agent_pose_for_jump_from_goal,
@@ -163,8 +163,8 @@ class AdvancedPolicyTest(unittest.TestCase):
             self.rotated_cube_view_cfg = hydra_config("rotated_cube_view")
 
             self.policy_cfg_fragment = hydra.compose(
-                config_name="monty/motor_system_config/policy/test_surface_curvature_informed"
-            ).monty.motor_system_config.policy
+                config_name="monty/motor_system/policy/test_surface_curvature_informed"
+            ).monty.motor_system.policy
 
         # ==== Setup fake observations for testing principal-curvature policies ====
         fake_sender_id = "patch"
@@ -275,11 +275,11 @@ class AdvancedPolicyTest(unittest.TestCase):
         moves forward
         """
         agent_id = self.surf_poor_initial_view_cfg.experiment.config.monty_config[
-            "motor_system_config"
+            "motor_system"
         ].policy_selector.policy.agent_id
         target_closest_point = (
             self.surf_poor_initial_view_cfg.experiment.config.monty_config[
-                "motor_system_config"
+                "motor_system"
             ].policy_selector.policy.desired_object_distance
         )
         exp = instantiate_experiment(self.surf_poor_initial_view_cfg.experiment)
@@ -1165,8 +1165,8 @@ JUMP_OBJECT_POSITION = (0.0, 1.5, -0.35)
 JUMP_SEMANTIC_ID = SemanticID(1)
 
 
-class JumpToGoalTest(ParametrizedTestCase):
-    """Tests for the JumpToGoal undo check against rendered primitive objects.
+class JumpToObserveGoalTest(ParametrizedTestCase):
+    """Tests for the JumpToObserveGoal undo check against rendered primitive objects.
 
     The percept after the jump is built from simulator observations with the standard
     sensor pipeline, so that `Message.get_on_object()` is observed rather than mocked.
@@ -1253,7 +1253,9 @@ class JumpToGoalTest(ParametrizedTestCase):
 
         self.assertFalse(post_jump_percept.get_on_object())
 
-        policy = JumpToGoal(JUMP_AGENT_ID, JUMP_SENSOR_ID, desired_object_distance=0.03)
+        policy = JumpToObserveGoal(
+            JUMP_AGENT_ID, JUMP_SENSOR_ID, desired_object_distance=0.03
+        )
         goal = Mock(
             location=np.array(JUMP_OBJECT_POSITION),
             morphological_features={

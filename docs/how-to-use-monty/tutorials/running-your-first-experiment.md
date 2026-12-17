@@ -34,10 +34,10 @@ defaults:
   # /monty defines what Monty we will use.
   - /monty: graph
 
-  # /monty/motor_system_config specifies what motor system and motor policy to
+  # /monty/motor_system specifies what motor system and motor policy to
   # use within Monty. We use a motor system with an InformedPolicyRandomWalk where
   # movement rotations are 5 degrees.
-  - /monty/motor_system_config: informed_random_walk_5
+  - /monty/motor_system: informed_random_walk_5
 
   # /monty/learning_module is Monty's learning module configuration. We use a
   # single DisplacementGraphLM learning module.
@@ -68,7 +68,7 @@ defaults:
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch
   # /env_interface/transform specifies the transform pipeline to use to process
   # environment observations before sending them to Monty.
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0
+  - /env_interface/transform: depthto3d_sensor2_semantic0
 
   # /termination specifies when an episode ends. The match criterion decides
   # which learning modules must recognize the object, and the recognition
@@ -164,7 +164,7 @@ The model is specified in the `/monty` section of `defaults`. In the case it is 
 monty_class: ${monty.class:tbp.monty.frameworks.models.graph_matching.MontyForGraphMatching}
 ```
 
-The model requires additional configuration in form of the motor system, learning modules, sensor modules, and the overall connectivity. These are specified respectively in the `/monty/motor_system_config`, `/monty/learning_module`, `/monty/sensor_module`, and `/monty/connectivity` sections of `defaults`. For more details on configuring custom learning or sensor modules see [this guide](../customizing-monty.md).
+The model requires additional configuration in form of the motor system, learning modules, sensor modules, and the overall connectivity. These are specified respectively in the `/monty/motor_system`, `/monty/learning_module`, `/monty/sensor_module`, and `/monty/connectivity` sections of `defaults`. For more details on configuring custom learning or sensor modules see [this guide](../customizing-monty.md).
 
 For now, we will start with one of the simpler and most common versions of this complex system. **Our first model has one Learning Module (LM) and two Sensor Modules (SMs)**. Why two SMs and only one LM? One SM provides the LM with processed observations, while the second SM serves as our experimental probe and is used solely to initialize the agent at the beginning of the experiment.
 
@@ -196,7 +196,7 @@ Now, finally answering our question of what happens in an episode, notice that o
 
 ## Final Notes on the Model
 
-To wrap up this tutorial, we'll cover a few more details of the model. Recall that `sm_to_agent_dict` assigns each SM to a moveable part (i.e. an "agent"). The action space for each moveable part is in turn defined in the `motor_system_config` part of the model config. Once an action is executed, the agent moves, and each sensor attached to that agent (here just a single RGBD sensor) receives an observation. Just as `sm_to_agent_dict` specifies which sensors are attached to which agents, in `/monty/connectivity: 1lm_1sm` the field `sm_to_lm_matrix` specifies for each LM which SMs it will receive observations from. Thus, observations flow from agents to sensor modules (SMs), and from SMs to learning modules (LMs), where all actual modeling takes place in the LM. Near the end of `model.step` (remember, this can be either `matching_step` or `exploratory_step`), the model selects actions and closes the loop between the model and the environment. Finally, at the end of each epoch, we save a model in a directory specified by the `config.logging.output_dir` configuration field (pre-defined in `/logging: silent_warning_train` in our config).
+To wrap up this tutorial, we'll cover a few more details of the model. Recall that `sm_to_agent_dict` assigns each SM to a moveable part (i.e. an "agent"). The action space for each moveable part is in turn defined in the `motor_system` part of the model config. Once an action is executed, the agent moves, and each sensor attached to that agent (here just a single RGBD sensor) receives an observation. Just as `sm_to_agent_dict` specifies which sensors are attached to which agents, in `/monty/connectivity: 1lm_1sm` the field `sm_to_lm_matrix` specifies for each LM which SMs it will receive observations from. Thus, observations flow from agents to sensor modules (SMs), and from SMs to learning modules (LMs), where all actual modeling takes place in the LM. Near the end of `model.step` (remember, this can be either `matching_step` or `exploratory_step`), the model selects actions and closes the loop between the model and the environment. Finally, at the end of each epoch, we save a model in a directory specified by the `config.logging.output_dir` configuration field (pre-defined in `/logging: silent_warning_train` in our config).
 
 # Summary
 

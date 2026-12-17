@@ -21,14 +21,14 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/surf_agent_2ob
 
 defaults:
   - /monty: graph
-  - /monty/motor_system_config: surface
+  - /monty/motor_system: surface
   - /monty/learning_module: evidence_tutorial_surf_agent_2obj_unsupervised
   # We will use the default surface sensor modules
   - /monty/sensor_module: camera_surf_raw0
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_surf_agent
   - /env_interface: tutorial_train_2obj_random
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
   # This configuration will take 1000 exploratory steps (`exp1000`) after recognizing the object to
   # collect more information about it. It also requires at least 100 train steps (`t100`) before
   # recognizing an object to avoid early misclassifications when we have few objects in

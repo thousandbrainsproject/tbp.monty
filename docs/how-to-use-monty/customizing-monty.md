@@ -25,14 +25,14 @@ You custom experiment config could look like this:
 
 defaults:
   - /monty: evidencegraph_exp1000_emin_t3
-  - /monty/motor_system_config: distant_5
+  - /monty/motor_system: distant_5
   - /monty/learning_module: my_custom_learning_module
   - /monty/sensor_module: camera_dist_delta
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_dist_agent
   - /env_interface: eval_distinctobj_predefined
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0
+  - /env_interface/transform: depthto3d_sensor2_semantic0
   - /termination: any1_objectrecognition_t1000_e500_tot6000
   - /logging: basic_warning_wandb_monty_runs
 

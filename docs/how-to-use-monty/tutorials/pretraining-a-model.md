@@ -30,7 +30,7 @@ Monty experiments are defined and configured using [Hydra](https://hydra.cc/). T
       - `monty_args`: Arguments supplied to the Monty class, if any.
       - `sensor_modules`: `Mapping[str:Mapping]` Sensor module configurations.
       - `learning_modules`: `Mapping[str:Mapping]` Learning module configurations.
-      - `motor_system_config`: Configuration of the motor system and motor policies.
+      - `motor_system`: Configuration of the motor system and motor policies.
       - `sm_to_agent_dict`: Connectivity mapping of which sensors connect to which sensor modules.
       - `sm_to_lm_matrix`: Connectivity mapping of which sensor modules connect to which learning modules.
       - `lm_to_lm_matrix`: Hierarchical connectivity between learning modules.
@@ -120,7 +120,7 @@ defaults:
   # The Monty configuration details.
   - /monty: graph
   # The Monty motor system configuration specific to a surface agent.
-  - /monty/motor_system_config: surface_curvature_informed_5_goal0
+  - /monty/motor_system: surface_curvature_informed_5_goal0
   # The Monty learning module configuration.
   - /monty/learning_module: graph_1lm
   # The Monty sensor module configuration.
@@ -134,7 +134,7 @@ defaults:
   - /environment: mujoco_ycb_surf_agent
   # The environment interface configures how the experiment controls the environment.
   - /env_interface: tutorial_train_2obj_predefined
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
   # The termination configuration decides when an episode ends.
   - /termination: any1_train_steps_3_500_tot6000
   # The logging configuration.
@@ -161,7 +161,7 @@ experiment:
 Briefly, we specified our experiment class and the number of epochs to run. We also configured a [logger](../logging-and-analysis.md) and a training environment interface to initialize our objects at different orientations for each episode. `/monty/*` composes multiple configs that together describe the complete sensorimotor modeling system. Here is a short breakdown of its components:
 
 - `/monty: graph`: The top-level Monty configuration that specifies which Monty implementation to use.
-- `/monty/motor_system_config: surface_curvature_informed_5_goal0`: A motor system configuration that specifies a motor policy to use. This policy here will move orthogonal to the surface of the object with a preference of following principal curvatures that are sensed.
+- `/monty/motor_system: surface_curvature_informed_5_goal0`: A motor system configuration that specifies a motor policy to use. This policy here will move orthogonal to the surface of the object with a preference of following principal curvatures that are sensed.
 - `/monty/learning_module: graph_1lm`: Specifies a single `GraphLM` that constructs a graph of the object being explored.
 - `/monty/sensor_module: camera_surf_rgba`: Specifies two sensor modules. One will be a `CameraSM` with `is_surface_sm=True` (a small sensory patch for a surface agent). The sensor module will extract the given list of features for each patch. We won't save raw observations here since it is memory-intensive and only required for detailed logging/plotting. The other will be an `ExperimentSensorModule` functioning like a probe, which we can use for logging. We could also store raw observations from the viewfinder for later visualization/analysis if needed. This sensor module is not connected to a learning module and, therefore, is not used for learning. It is called `view_finder` since it helps initialize each episode on the object.
 

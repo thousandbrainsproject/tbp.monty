@@ -22,7 +22,7 @@ SEEDS: set[Path] = {
     # Used by `detailed_logging_config_test.py`
     Path("logging/detailed_info_evidence_eval_runs.yaml"),
     # Used by `models/policy_test.py`
-    Path("monty/motor_system_config/policy/test_surface_curvature_informed.yaml"),
+    Path("monty/motor_system/policy/test_surface_curvature_informed.yaml"),
 }
 """Explicit paths to include as roots of the search, relative to the HYDRA_ROOT.
 
