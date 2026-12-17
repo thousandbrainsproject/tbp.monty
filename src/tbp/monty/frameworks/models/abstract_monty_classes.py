@@ -324,7 +324,7 @@ class RuntimeLearningModule(Protocol):
         self,
         ctx: RuntimeContext,
     ) -> tuple[
-        list[tuple[str, Message]],
+        dict[str, Message],
         Message | None,
         list[Message],
         list[Goal],
@@ -337,7 +337,7 @@ class RuntimeLearningModule(Protocol):
 
         Returns:
             (contexts, percept, votes, goals, region):
-                contexts: list of (input_channel, context) tuples
+                contexts: dict mapping input_channel to context
                 percept: percept message, if any
                 votes: list of vote messages
                 goals: list of proposed goals

@@ -89,10 +89,10 @@ class FakeLearningModule(LearningModule):
         self,
         ctx: RuntimeContext,  # noqa: ARG002
     ) -> tuple[
-        list[tuple[str, Message]],
+        dict[str, Message],
         Message | None,
         list[Message],
         list[Goal],
         AttentionRegion,
     ]:
-        return [], None, [], [], AttentionRegion.empty()
+        return {}, None, [], [], AttentionRegion.empty()

@@ -181,13 +181,13 @@ class FeatureGraphLM(GraphLM):
         self,
         ctx: RuntimeContext,  # noqa: ARG002
     ) -> tuple[
-        list[tuple[str, Message]],
+        dict[str, Message],
         Message | None,
         list[Message],
         list[Goal],
         AttentionRegion,
     ]:
-        contexts: list[tuple[str, Message]] = []
+        contexts: dict[str, Message] = {}
         percept = self.get_output()
         # TODO: Fix voting, currently there is no common voting message format
         votes = self.send_out_vote()
