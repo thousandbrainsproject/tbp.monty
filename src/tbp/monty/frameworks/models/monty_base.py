@@ -269,14 +269,9 @@ class MontyBase(Monty):
         # removed, the lower-level to higher-level messaging will be off-by-one step.
         # That is, higher-level learning module will receive messages one step late
         # compared to the sensor modules. The code prior to this refactor special-cased
-        # this. However, the future intent is to have the recurrent inner loop handle
-        # message propagation between levels correctly. Why don't we want this hack?
-        # Because it only works for one level of the hierarchy, whereas a recurrent
-        # inner loop would correctly propagate messages across all levels of the
-        # hierarchy.
+        # this.
         #
-        # TODO: Remove this bottom-up message hack and replace with recurrent inner loop
-        #       instead.
+        # TODO: Do something more principled with message propagation between levels.
         self._lm_percepts = {
             lm.learning_module_id: p
             for lm in self.learning_modules
