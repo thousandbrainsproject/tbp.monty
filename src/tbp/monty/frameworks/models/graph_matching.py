@@ -275,40 +275,6 @@ class MontyForGraphMatching(MontyBase):
                 combined_votes.append(vote)
         return combined_votes
 
-    # ------------------------ Helper --------------------------
-    def _set_stepwise_targets(self, lm, sensory_inputs):
-        """Set the "stepwise" target for each learning module.
-
-        Based on the current sensory input, set the 'stepwise' target for each
-        learning module, i.e. the class label of the object it is actually receiving
-        sensory input from
-
-        TODO separate this out with the new Observation class; also the LM should
-        have its own method to update this attribute, rather than the Monty class
-        changing this
-        TODO: Add unit tests for this
-        """
-        try:
-            lm.stepwise_target_object = self.semantic_id_to_label[
-                SemanticID(sensory_inputs[0]._semantic_id)
-            ]
-            logger.debug(f"Stepwise target: {lm.stepwise_target_object}")
-        except KeyError:
-            # Semantic sensor may not be available, or the "patch" key
-            # may be different
-            logger.debug("Semantic ID not available for stepwise-targets")
-            lm.stepwise_target_object = "no_label"
-        except TypeError:
-            # semantic_id_to_label is not specified, e.g. in unit tests
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-        except AttributeError:
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-
-        # Add logging information : TODO use the buffer to log this appropriately
-        lm.stepwise_targets_list.append(lm.stepwise_target_object)
-
     def _set_time_outs(self) -> None:
         """Set terminal state of LMs that are not done yet to time_out."""
         # Don't set LM states to time out if we were in exploratory mode

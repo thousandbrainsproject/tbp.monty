@@ -22,6 +22,11 @@ __all__ = [
 class ExperimentMonty(Protocol):
     """Experiment interface to Monty model."""
 
+    primary_target: PrimaryTarget | None
+    """Primary target to recognize."""
+    semantic_id_to_label: dict[SemanticID, str] | None
+    """Mapping from semantic IDs to class labels."""
+
     def reset(self) -> None:
         """Reset the internal state of this Monty model."""
         ...

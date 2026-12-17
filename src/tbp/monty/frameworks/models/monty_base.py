@@ -20,6 +20,7 @@ from tbp.monty.attention.attention_system import (
     NoopAttentionSystem,
 )
 from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
+from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
@@ -349,6 +350,27 @@ class MontyBase(Monty):
                 context = self._lm_contexts.get((lm_id, lm.learning_module_id))
                 if context is not None:
                     lm_contexts.append(context)
+
+            # TODO: Stop putting experiment data into learning modules in order to log
+            #       experiment outcomes.
+            first_percept = (
+                sm_percepts[0]
+                if sm_percepts
+                else lm_percepts[0]
+                if lm_percepts
+                else None
+            )
+            if (
+                first_percept is not None
+                and hasattr(first_percept, "_semantic_id")
+                and self.semantic_id_to_label is not None
+                and (semantic_id := SemanticID(first_percept._semantic_id))
+                in self.semantic_id_to_label
+            ):
+                stepwise_target_object = self.semantic_id_to_label[semantic_id]
+                lm.stepwise_target_object = stepwise_target_object
+            else:
+                lm.stepwise_target_object = ExperimentLearningModule.NO_LABEL
 
             # TODO: Fix voting. For now, votes are delivered in learning_modules_vote()
             #       because _combine_votes does not follow cortical message convention.
