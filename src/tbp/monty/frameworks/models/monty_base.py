@@ -400,14 +400,16 @@ class MontyBase(Monty):
                     lm_contexts.append(context)
 
             # TODO: Stop putting experiment data into learning modules in order to log
-            #       experiment outcomes.
-            first_percept = (
-                sm_percepts[0]
-                if sm_percepts
-                else lm_percepts[0]
-                if lm_percepts
-                else None
-            )
+            #       experiment outcomes. This code also highlights how **contingent**
+            #       this entire thing is. This can be seen by the complex if/else
+            #       decision tree. It indicates that we should do things differently.
+            if sm_percepts:
+                first_percept = sm_percepts[0]
+            elif lm_percepts:
+                first_percept = lm_percepts[0]
+            else:
+                first_percept = None
+
             if (
                 first_percept is not None
                 and hasattr(first_percept, "_semantic_id")
@@ -415,8 +417,7 @@ class MontyBase(Monty):
                 and (semantic_id := SemanticID(first_percept._semantic_id))
                 in self.semantic_id_to_label
             ):
-                stepwise_target_object = self.semantic_id_to_label[semantic_id]
-                lm.stepwise_target_object = stepwise_target_object
+                lm.stepwise_target_object = self.semantic_id_to_label[semantic_id]
             else:
                 lm.stepwise_target_object = ExperimentLearningModule.NO_LABEL
 
