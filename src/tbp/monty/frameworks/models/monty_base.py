@@ -236,17 +236,15 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> Sequence[Action]:
+        if self.step_type not in {"matching_step", "exploratory_step"}:
+            raise ValueError(f"step type {self.step_type} not found in base monty")
+
         # If we're performing a "motor only" step, the normal step logic is skipped.
         if self.is_motor_only_step:
             logger.debug("Performing a motor-only step")
             return self.motor_only_step(ctx, observations, proprioceptive_state)
 
-        # For the base class, just use matching step. Note that matching_step and
-        # exploratory_step are fully implemented by the abstract class.
-        if self.step_type in {"matching_step", "exploratory_step"}:
-            return self.full_step(ctx, observations, proprioceptive_state)
-
-        raise ValueError(f"step type {self.step_type} not found in base monty")
+        return self.full_step(ctx, observations, proprioceptive_state)
 
     def full_step(
         self,
