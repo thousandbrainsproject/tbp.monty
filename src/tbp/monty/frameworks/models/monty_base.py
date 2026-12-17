@@ -517,13 +517,9 @@ class MontyBase(Monty):
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
         # For each of the learning modules, update the list of processed
         # steps, and the stepwise target object
-        for ii in range(len(self.learning_modules)):
-            self.learning_modules[ii].add_lm_processing_to_buffer_stats(
-                lm_processed=False
-            )
-            self.learning_modules[ii].stepwise_targets_list.append(
-                self.learning_modules[ii].stepwise_target_object
-            )
+        for lm in self.learning_modules:
+            lm.add_lm_processing_to_buffer_stats(lm_processed=False)
+            lm.stepwise_targets_list.append(lm.stepwise_target_object)
         return self.step_motor_system(ctx, observations, proprioceptive_state)
 
     def deal_with_time_out(self) -> None:
