@@ -148,7 +148,7 @@ class DefaultAttentionSystem(AttentionSystem):
             else:
                 sm_ids_to_delete.append(sm_id)
         for sm_id in sm_ids_to_delete:
-            sm_goals.pop(sm_id, None)
+            del sm_goals[sm_id]
 
         lm_ids_to_delete = []
         for lm_id, lm_goals_list in lm_goals.items():
@@ -158,7 +158,7 @@ class DefaultAttentionSystem(AttentionSystem):
             else:
                 lm_ids_to_delete.append(lm_id)
         for lm_id in lm_ids_to_delete:
-            lm_goals.pop(lm_id, None)
+            del lm_goals[lm_id]
 
         return sm_goals, lm_goals
 
