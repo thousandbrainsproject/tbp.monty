@@ -136,7 +136,9 @@ class RuntimeMonty(Protocol):
         ...
 
     def learning_modules_vote(self) -> None:
-        """Execute learning module voting. TODO: Fix voting and remove this method.
+        """Execute learning module voting.
+
+        TODO: Fix voting and remove this method.
 
         Note that this is here to reproduce contemporary behavior during the transition
         to message flow.
