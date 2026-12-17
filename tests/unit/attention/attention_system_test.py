@@ -47,7 +47,7 @@ class NoopAttentionSystemTest(unittest.TestCase):
     ) -> None:
         system = NoopAttentionSystem()
 
-        filtered_goals = system.filter_goals(lm_goals, sm_goals, regions)
+        filtered_goals = system.filter_goals(sm_goals, lm_goals, regions)
 
         self.assertDictEqual(filtered_goals.lm_goals, lm_goals)
         self.assertDictEqual(filtered_goals.sm_goals, sm_goals)
@@ -67,7 +67,7 @@ class NoopAttentionSystemTest(unittest.TestCase):
     ) -> None:
         system = NoopAttentionSystem()
         filtered_percepts_1 = system.filter_sm_percepts(sm_percepts, regions)
-        filtered_goals_1 = system.filter_goals(lm_goals, sm_goals, regions)
+        filtered_goals_1 = system.filter_goals(sm_goals, lm_goals, regions)
         self.assertDictEqual(filtered_percepts_1, sm_percepts)
         self.assertDictEqual(filtered_goals_1.lm_goals, lm_goals)
         self.assertDictEqual(filtered_goals_1.sm_goals, sm_goals)
@@ -75,7 +75,7 @@ class NoopAttentionSystemTest(unittest.TestCase):
         system.reset()
 
         filtered_percepts_2 = system.filter_sm_percepts(sm_percepts, regions)
-        filtered_goals_2 = system.filter_goals(lm_goals, sm_goals, regions)
+        filtered_goals_2 = system.filter_goals(sm_goals, lm_goals, regions)
         self.assertDictEqual(filtered_percepts_1, filtered_percepts_2)
         self.assertDictEqual(filtered_goals_1.lm_goals, filtered_goals_2.lm_goals)
         self.assertDictEqual(filtered_goals_1.sm_goals, filtered_goals_2.sm_goals)
@@ -311,7 +311,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         for sm_id, sm_goals_ in sm_goals.items():
             sm_goal_calls.append((sm_id, sm_goals_))
 
-        filtered_goals = system.filter_goals(lm_goals, sm_goals, regions)
+        filtered_goals = system.filter_goals(sm_goals, lm_goals, regions)
 
         for lm_id, lm_goals_ in lm_goal_calls:
             mock_goal_filter.assert_any_call(sentinel.grid, lm_goals_)
