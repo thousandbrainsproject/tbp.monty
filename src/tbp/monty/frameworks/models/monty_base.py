@@ -468,7 +468,14 @@ class MontyBase(Monty):
         self._lm_goals.clear()
         self._lm_regions.clear()
         for lm in self.learning_modules:
-            (contexts, percept, votes, goals, region) = lm.message(ctx)
+            messages = lm.message(ctx)
+            (contexts, percept, votes, goals, region) = (
+                messages.contexts,
+                messages.percept,
+                messages.votes,
+                messages.goals,
+                messages.region,
+            )
             for input_channel, context in contexts.items():
                 # point-to-point messages are keyed (sender_id, receiver_id)
                 self._lm_contexts[(lm.learning_module_id, input_channel)] = context

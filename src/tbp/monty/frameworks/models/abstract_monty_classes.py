@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import abc
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import numpy as np
@@ -40,6 +41,7 @@ __all__ = [
     "GoalGenerator",
     "LMMemory",
     "LearningModule",
+    "LearningModuleMessages",
     "Monty",
     "ObjectModel",
     "Observations",
@@ -247,6 +249,15 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         pass
 
 
+@dataclass
+class LearningModuleMessages:
+    contexts: dict[str, Message]
+    percept: Message | None
+    votes: list[Message]
+    goals: list[Goal]
+    region: AttentionRegion
+
+
 class RuntimeLearningModule(Protocol):
     """Monty runtime interface to a Learning Module."""
 
@@ -325,20 +336,14 @@ class RuntimeLearningModule(Protocol):
     def message(
         self,
         ctx: RuntimeContext,
-    ) -> tuple[
-        dict[str, Message],
-        Message | None,
-        list[Message],
-        list[Goal],
-        AttentionRegion,
-    ]:
+    ) -> LearningModuleMessages:
         """Send out messages.
 
         Args:
             ctx: The runtime context.
 
         Returns:
-            (contexts, percept, votes, goals, region):
+            Learning module messages containing:
                 contexts: dict mapping input_channel to context
                 percept: percept message, if any
                 votes: list of vote messages

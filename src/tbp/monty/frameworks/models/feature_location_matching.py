@@ -18,6 +18,7 @@ from sklearn.neighbors import KDTree
 
 from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.context import RuntimeContext
+from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.graph_matching import GraphLM, GraphMemory
 from tbp.monty.frameworks.utils.graph_matching_utils import (
     add_pose_features_to_tolerances,
@@ -180,13 +181,7 @@ class FeatureGraphLM(GraphLM):
     def message(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-    ) -> tuple[
-        dict[str, Message],
-        Message | None,
-        list[Message],
-        list[Goal],
-        AttentionRegion,
-    ]:
+    ) -> LearningModuleMessages:
         contexts: dict[str, Message] = {}
         percept = self.get_output()
         # TODO: Fix voting, currently there is no common voting message format
@@ -208,7 +203,13 @@ class FeatureGraphLM(GraphLM):
         )
 
         # TODO: Fix voting, current there is no common voting message format
-        return contexts, percept, votes, goals, region
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
 
     def send_out_vote(self):
         """Send out list of objects that are not possible matches.

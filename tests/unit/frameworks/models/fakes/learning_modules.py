@@ -16,7 +16,10 @@ from tbp.monty.cmp import AttentionRegion, Goal, Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
-from tbp.monty.frameworks.models.abstract_monty_classes import LearningModule
+from tbp.monty.frameworks.models.abstract_monty_classes import (
+    LearningModule,
+    LearningModuleMessages,
+)
 from tbp.monty.memento import Memento
 
 __all__ = ["FakeLearningModule"]
@@ -88,11 +91,11 @@ class FakeLearningModule(LearningModule):
     def message(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-    ) -> tuple[
-        dict[str, Message],
-        Message | None,
-        list[Message],
-        list[Goal],
-        AttentionRegion,
-    ]:
-        return {}, None, [], [], AttentionRegion.empty()
+    ) -> LearningModuleMessages:
+        return LearningModuleMessages(
+            contexts={},
+            percept=None,
+            votes=[],
+            goals=[],
+            region=AttentionRegion.empty(),
+        )

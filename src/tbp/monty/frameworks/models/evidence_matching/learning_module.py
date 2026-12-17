@@ -24,6 +24,7 @@ from scipy.spatial import KDTree
 from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
+from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
     EvidenceGraphMemory,
 )
@@ -418,13 +419,7 @@ class EvidenceGraphLM(GraphLM):
     def message(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-    ) -> tuple[
-        dict[str, Message],
-        Message | None,
-        list[Message],
-        list[Goal],
-        AttentionRegion,
-    ]:
+    ) -> LearningModuleMessages:
         contexts: dict[str, Message] = {}
         percept = self.get_output()
         # TODO: Fix voting, currently there is no common voting message format
@@ -446,7 +441,13 @@ class EvidenceGraphLM(GraphLM):
         )
 
         # TODO: Fix voting, current there is no common voting message format
-        return contexts, percept, votes, goals, region
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
 
     def receive_votes(self, vote_data):
         """Get evidence count votes and use to update own evidence counts.
