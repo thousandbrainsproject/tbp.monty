@@ -968,7 +968,10 @@ class GraphLearningTest(BaseGraphTest):
                 monty.fixme_set_ground_truth(self.placeholder_target)
                 num_steps = tm0.num_observations(episode_num)
                 for step in range(num_steps):
-                    # TODO: Don't.
+                    # TODO: Do not test code like this. If a test is reproducing logic
+                    # of some source code, then it highlights that there is a problem
+                    # with the test or the design of the code under test.
+                    #
                     # Manually run through the internal Monty steps since we aren't
                     # using the data from the environment interface and instead we
                     # bypass sensor modules and provide faked locations and percepts
