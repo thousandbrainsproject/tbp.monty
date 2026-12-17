@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from sklearn.neighbors import KDTree
 
-from tbp.monty.cmp import AttentionRegion, Goal, Message
+from tbp.monty.cmp import AttentionRegion, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.graph_matching import GraphLM, GraphMemory
