@@ -248,6 +248,52 @@ class MontyBase(Monty):
 
         raise ValueError(f"step type {self.step_type} not found in base monty")
 
+    def full_step(
+        self,
+        ctx: RuntimeContext,
+        observations: Observations,
+        proprioceptive_state: ProprioceptiveState,
+    ) -> Sequence[Action]:
+        """Perform a Monty step.
+
+        Args:
+            ctx: The runtime context.
+            observations: The observations from the environment.
+            proprioceptive_state: The proprioceptive state from the environment.
+
+        Returns:
+            A sequence of actions to be executed by the motor system.
+        """
+        self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.attention_filter_sm_percepts()
+
+        # This exists here to reproduce contemporary benchmark behavior. When this is
+        # removed, the lower-level to higher-level messaging will be off-by-one step.
+        # That is, higher-level learning module will receive messages one step late
+        # compared to the sensor modules. The code prior to this refactor special-cased
+        # this. However, the future intent is to have the recurrent inner loop handle
+        # message propagation between levels correctly. Why don't we want this hack?
+        # Because it only works for one level of the hierarchy, whereas a recurrent
+        # inner loop would correctly propagate messages across all levels of the
+        # hierarchy.
+        #
+        # TODO: Remove this bottom-up message hack and replace with recurrent inner loop
+        #       instead.
+        self._lm_percepts = {
+            lm.learning_module_id: p
+            for lm in self.learning_modules
+            if (p := lm.get_output()) is not None and p.pass_message
+        }
+
+        self.path_integrate()
+        for step in range(self._recurrent_steps):
+            is_first_step = step == 0
+            self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
+            self.learning_modules_message(ctx)
+            self.learning_modules_vote()
+        self.attention_filter_goals()
+        return self.step_motor_system(ctx, observations, proprioceptive_state)
+
     def step_sensor_modules(
         self,
         ctx: RuntimeContext,
