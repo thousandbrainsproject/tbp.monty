@@ -294,7 +294,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_telemetry.grid.assert_called_once_with(mock_merge.return_value)
 
     @given(lm_goals=lm_goals(), sm_goals=sm_goals(), regions=attention_regions())
-    def test_filter_goals_returns_filtered_goals(
+    def test_filter_goals_returns_goals_filtered_through_the_goal_filter(
         self,
         lm_goals: dict[str, Collection[Goal]],
         sm_goals: dict[str, Collection[Goal]],
