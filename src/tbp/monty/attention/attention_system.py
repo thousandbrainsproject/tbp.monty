@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from typing import ClassVar, Protocol
 
 import numpy as np
@@ -32,11 +33,26 @@ from tbp.monty.cmp import AttentionRegion, Goal, Message
 from tbp.monty.memento import Memento
 
 
+@dataclass
+class FilteredGoals:
+    sm_goals: dict[str, Collection[Goal]]
+    lm_goals: dict[str, Collection[Goal]]
+
+
 class AttentionSystem(Protocol):
     def filter_sm_percepts(
         self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
     ) -> dict[str, Message]:
-        """Filters the sensor module percepts incorporating given attention regions."""
+        """Filters the sensor module percepts.
+
+        Args:
+            sm_percepts: A to-be-filtered dictionary mapping sensor module IDs to their
+                percept messages.
+            regions: Latest attention regions.
+
+        Returns:
+            A dictionary of filtered sensor module percepts.
+        """
         ...
 
     def filter_goals(
@@ -44,8 +60,19 @@ class AttentionSystem(Protocol):
         sm_goals: dict[str, Collection[Goal]],
         lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],
-    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
-        """Filters the sensor and learning module goals incorporating given regions."""
+    ) -> FilteredGoals:
+        """Filters the sensor and learning module goals.
+
+        Args:
+            sm_goals: A to-be-filtered dictionary mapping sensor module IDs to their
+                goal messages.
+            lm_goals: A to-be-filtered dictionary mapping learning module IDs to their
+                goal messages.
+            regions: Latest attention regions.
+
+        Returns:
+            Filtered sensor module and learning module goals.
+        """
         ...
 
     def reset(self) -> None: ...
@@ -66,8 +93,8 @@ class NoopAttentionSystem(AttentionSystem):
         sm_goals: dict[str, Collection[Goal]],
         lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],  # noqa: ARG002
-    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
-        return sm_goals, lm_goals
+    ) -> FilteredGoals:
+        return FilteredGoals(sm_goals=sm_goals, lm_goals=lm_goals)
 
     def reset(self) -> None:
         """Nothing to reset."""
@@ -132,7 +159,7 @@ class DefaultAttentionSystem(AttentionSystem):
         sm_goals: dict[str, Collection[Goal]],
         lm_goals: dict[str, Collection[Goal]],
         regions: Sequence[AttentionRegion],
-    ) -> tuple[dict[str, Collection[Goal]], dict[str, Collection[Goal]]]:
+    ) -> FilteredGoals:
         proposed_grid = self._voxelize_attention_regions(regions)
         self._telemetry.proposed_grid(proposed_grid)
         self._decay(self._grid)
@@ -160,7 +187,7 @@ class DefaultAttentionSystem(AttentionSystem):
         for lm_id in lm_ids_to_delete:
             del lm_goals[lm_id]
 
-        return sm_goals, lm_goals
+        return FilteredGoals(sm_goals=sm_goals, lm_goals=lm_goals)
 
     def reset(self) -> None:
         self._grid = VoxelGrid.empty(self._voxel_size)
