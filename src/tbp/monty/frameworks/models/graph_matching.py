@@ -442,20 +442,18 @@ class GraphLM(LearningModule):
             f"PM: {possible_matches} out of all: {all_objects} -> vote: {votes}"
         )
 
-        goals = (
-            self.gsg.output_goals()
-            if self.buffer.get_last_obs_processed() and self.gsg is not None
-            else []
-        )
+        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+            goals = self.gsg.output_goals()
+        else:
+            goals = []
 
-        region = (
-            AttentionRegion.uniform(
+        if goals:
+            region = AttentionRegion.uniform(
                 locations=np.array([goal.location for goal in goals]),
                 weight=AttentionRegion.MAX_WEIGHT,
             )
-            if goals
-            else AttentionRegion.empty()
-        )
+        else:
+            region = AttentionRegion.empty()
 
         # TODO: Fix voting, current there is no common voting message format
         return LearningModuleMessages(
