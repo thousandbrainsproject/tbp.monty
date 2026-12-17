@@ -455,7 +455,7 @@ class MontyBase(Monty):
         for lm, sender_idxs in zip(
             self.learning_modules, self.lm_to_lm_vote_matrix, strict=True
         ):
-            lm.receive_votes([votes_per_lm[j] for j in sender_idxs])
+            lm.receive_votes([votes_per_lm[i] for i in sender_idxs])
 
     def learning_modules_message(self, ctx: RuntimeContext) -> None:
         self._lm_contexts.clear()
