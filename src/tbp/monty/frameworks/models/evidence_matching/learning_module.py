@@ -416,7 +416,7 @@ class EvidenceGraphLM(GraphLM):
 
         self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
-    def message(
+    def send(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
     ) -> LearningModuleMessages:

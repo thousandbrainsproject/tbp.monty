@@ -333,7 +333,7 @@ class RuntimeLearningModule(Protocol):
         """
         ...
 
-    def message(
+    def send(
         self,
         ctx: RuntimeContext,
     ) -> LearningModuleMessages:

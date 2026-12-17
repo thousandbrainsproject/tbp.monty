@@ -88,7 +88,7 @@ class FakeLearningModule(LearningModule):
     ) -> None:
         pass
 
-    def message(
+    def send(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
     ) -> LearningModuleMessages:

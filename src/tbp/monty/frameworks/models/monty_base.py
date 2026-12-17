@@ -469,7 +469,7 @@ class MontyBase(Monty):
         self._lm_goals.clear()
         self._lm_regions.clear()
         for lm in self.learning_modules:
-            messages = lm.message(ctx)
+            messages = lm.send(ctx)
             (contexts, percept, votes, goals, region) = (
                 messages.contexts,
                 messages.percept,
