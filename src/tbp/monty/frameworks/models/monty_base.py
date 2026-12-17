@@ -376,7 +376,7 @@ class MontyBase(Monty):
         for lm in self.learning_modules:
             sm_percepts: list[Message] | None = None
             if include_sm_percepts:
-                sensor_module_ids = self._sm_location_inputs.get(
+                sensor_module_ids = self._sm_percept_inputs.get(
                     lm.learning_module_id, []
                 )
                 sm_percepts = []
