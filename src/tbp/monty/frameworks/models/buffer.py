@@ -267,14 +267,6 @@ class FeatureAtLocationBuffer:
         """
         return self.locations[self._global_on_object_mask()]
 
-    def get_all_input_percepts(self) -> list[Message]:
-        """Get all the percept inputs that the buffer's parent LM has observed.
-
-        Returns:
-            All the percept inputs that the buffer's parent LM has observed.
-        """
-        return self.input_percepts
-
     def get_previous_input_percepts(self):
         """Get previous percept inputs received by the buffer's parent LM.
 
