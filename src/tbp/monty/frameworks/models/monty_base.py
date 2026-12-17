@@ -557,6 +557,17 @@ class MontyBase(Monty):
         self._goals = []
         self._attention_system.reset()
 
+        self._lm_contexts.clear()
+        self._lm_goals.clear()
+        self._lm_percepts.clear()
+        self._lm_regions.clear()
+        self._lm_votes.clear()
+        self._ms_percept = None
+        self._sm_goals.clear()
+        self._sm_locations.clear()
+        self._sm_percepts.clear()
+        self._sm_regions.clear()
+
     def snapshot(self) -> Memento:
         memo = {}
         lm_dict = {
