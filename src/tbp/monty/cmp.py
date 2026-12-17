@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Collection, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -21,6 +21,39 @@ from tbp.monty.geometry import (
     SurfaceNormal,
     SurfacePoseVectors,
 )
+
+
+class Location:
+    """Location message."""
+
+    _location: npt.NDArray[np.float64]
+    """Location to communicate."""
+    _sender_id: str
+    """ID of the sender."""
+    _sender_type: Literal["SM", "LM"]
+    """Type of the sender. Can be "SM" or "LM"."""
+
+    def __init__(
+        self,
+        location: npt.NDArray[np.float64],
+        sender_id: str,
+        sender_type: Literal["SM", "LM"],
+    ):
+        self._location = location
+        self._sender_id = sender_id
+        self._sender_type = sender_type
+
+    @property
+    def location(self) -> npt.NDArray[np.float64]:
+        return self._location
+
+    @property
+    def sender_id(self) -> str:
+        return self._sender_id
+
+    @property
+    def sender_type(self) -> Literal["SM", "LM"]:
+        return self._sender_type
 
 
 class Message:
@@ -409,16 +442,16 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
     }
 
 
-def location_mean(messages: Sequence[Message]) -> npt.NDArray[np.float64] | None:
+def location_mean(messages: Collection[Location]) -> npt.NDArray[np.float64] | None:
     """Compute the mean location across messages.
 
     Args:
-        messages: Sequence of Message objects.
+        messages: collection of Location objects.
 
     Returns:
-        The mean of the messages' locations, or None if no message has a location.
+        The mean of the messages' locations, or None if locations is empty.
     """
-    locations = [m.location for m in messages if m.location is not None]
+    locations = [m.location for m in messages]
     if not locations:
         return None
     return np.mean(locations, axis=0)
