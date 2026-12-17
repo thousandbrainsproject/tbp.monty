@@ -23,7 +23,7 @@ def evidence_goal_generator(
     elapsed_steps_factor_strategy: st.SearchStrategy[int] | None = None,
     min_post_goal_success_steps_strategy: st.SearchStrategy[float] | None = None,
     x_percent_scale_factor_strategy: st.SearchStrategy[float] | None = None,
-    wait_growth_multiplier_strategy: st.SearchStrategy[float] | None = None,
+    wait_growth_multiplier_strategy: st.SearchStrategy[int] | None = None,
 ) -> EvidenceGoalGenerator:
     if goal_tolerances_strategy is None:
         goal_tolerances_strategy = st.none()
@@ -40,7 +40,7 @@ def evidence_goal_generator(
         x_percent_scale_factor_strategy = st.floats(min_value=0.0, max_value=1.0)
 
     if wait_growth_multiplier_strategy is None:
-        wait_growth_multiplier_strategy = st.floats(min_value=0.0)
+        wait_growth_multiplier_strategy = st.integers(min_value=0)
 
     return EvidenceGoalGenerator(
         goal_tolerances=draw(goal_tolerances_strategy),

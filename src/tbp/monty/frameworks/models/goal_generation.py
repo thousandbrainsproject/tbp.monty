@@ -470,7 +470,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
         elapsed_steps_factor: int = 10,
         min_post_goal_success_steps: float = np.inf,
         x_percent_scale_factor: float = 0.75,
-        wait_growth_multiplier: float = 2,
+        wait_growth_multiplier: int = 2,
     ) -> None:
         """Initialize the Evidence GSG.
 
