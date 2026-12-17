@@ -335,14 +335,14 @@ class MontyBase(Monty):
                     # Message contains features to be processed in LM
                     self._sm_percepts[sensor_module.sensor_module_id] = sm_output
 
-    def attention_filter_percepts(self) -> None:
+    def attention_filter_sm_percepts(self) -> None:
         regions = list(self._sm_regions.values())
         self._sm_percepts = self._attention_system.filter_sm_percepts(
             self._sm_percepts, regions
         )
 
     def attention_filter_goals(self) -> None:
-        # TODO: Once attention_filter_percepts incorporates sm_regions, we probably
+        # TODO: Once attention_filter_sm_percepts incorporates sm_regions, we probably
         #       should not include them again here.
         regions = [*self._sm_regions.values(), *self._lm_regions.values()]
         filtered_goals = self._attention_system.filter_goals(
