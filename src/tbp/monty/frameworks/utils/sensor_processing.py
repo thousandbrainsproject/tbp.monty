@@ -348,17 +348,16 @@ def surface_normal_ordinary_least_squares(
     if sensor_frame_data[center_id, 3] > 0:
         # Define local neighborhood for least-squares fitting
         # Only use neighbors that lie on an object to extract surface normals
-        neighbors_on_obj = (
-            on_object_points_near_center(
-                sensor_frame_data, center_id, neighbor_patch_frac
-            )
-            - sensor_frame_data[center_id, :3]
+        center = sensor_frame_data[center_id, :3]
+        neighbors_on_obj = on_object_points_near_center(
+            sensor_frame_data, center_id, neighbor_patch_frac
         )
+        neighbor_offsets = neighbors_on_obj - center
 
         # Solve linear least-square regression: X^{T}X w = X^{T}y <==> Aw = b
-        x_mat = neighbors_on_obj.copy()
-        x_mat[:, 2] = np.ones((neighbors_on_obj.shape[0],))
-        y = neighbors_on_obj[:, 2]
+        x_mat = neighbor_offsets.copy()
+        x_mat[:, 2] = np.ones((neighbor_offsets.shape[0],))
+        y = neighbor_offsets[:, 2]
         a_mat = np.matmul(x_mat.T, x_mat)
         b = np.matmul(x_mat.T, y)
 
