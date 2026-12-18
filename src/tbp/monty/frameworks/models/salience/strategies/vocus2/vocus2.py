@@ -88,7 +88,7 @@ class NoOperatingLimits(OperatingLimits):
         min_image_dim_size: int,  # noqa: ARG004
         center_sigma: float,  # noqa: ARG004
         surround_sigma: float,  # noqa: ARG004
-    ) -> Result[None, str]:
+    ) -> Ok[None]:
         return Ok(None)
 
 
