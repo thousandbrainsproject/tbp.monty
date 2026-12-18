@@ -3,14 +3,14 @@
 defaults:
   - /monty: graph
   - /monty/motor_system: distant_5
-  - /monty/learning_module: displacement_delta_d0001
+  - /monty/learning_module: no_matching_displacement_delta_d0001
   - /monty/sensor_module: camera_dist_vocus2
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_dist_agent_256
   - /env_interface: train_distinctobj_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch
   - /env_interface/transform: depthto3d_sensor2_semantic0_256
-  - /termination: any1_any_mfgm_t3e3exp500_steplimit_mint3e3_exp100_maxt100e100tot100
+  - /termination: max100_tot100
   - /logging: silent_info_train
 
 experiment:
@@ -21,6 +21,7 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
     logging:
       run_name: supervised_pre_training_10distinctobj_vocus2

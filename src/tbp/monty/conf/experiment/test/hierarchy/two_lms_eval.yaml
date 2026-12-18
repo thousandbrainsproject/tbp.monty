@@ -9,7 +9,7 @@ defaults:
   - /experiment/test/hierarchy/environment: test_2lm_dist_transforms
   - /env_interface: test_eval_1obj_predefined
   - /env_interface/transform: depthto3d_sensor3
-  - /termination: test_any1_any_mfgm_t3e3exp50_naivescan_fixed10_tot6000
+  - /termination: test_any1_min3_naivescan10_tot6000
   - /logging: detailed_info_monty_runs
 
 experiment:
@@ -20,6 +20,8 @@ experiment:
     n_eval_epochs: 2
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
     logging:
       run_name: ""

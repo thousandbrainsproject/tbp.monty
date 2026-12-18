@@ -144,16 +144,13 @@ experiment:
     recognition_strategy:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
-      - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
+      - _target_: tbp.monty.experiment.recognition_strategy.TerminalConditions
         match_criterion:
           _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
           count: 1
-        min_train_steps: 3
-        min_eval_steps: ${constants.min_eval_steps}
-        num_exploratory_steps: 1000
+        min_steps: ${constants.min_eval_steps}
       - _target_: tbp.monty.experiment.recognition_strategy.ObjectRecognition
-        max_train_steps: 1000
-        max_eval_steps: 500
+        max_steps: 500
         max_total_steps: 6000
     logging:
       python_log_level: WARNING
@@ -178,7 +175,8 @@ experiment:
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_numenta_lab_obj/pretrained/
     n_eval_epochs: 10
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
 episodes: all

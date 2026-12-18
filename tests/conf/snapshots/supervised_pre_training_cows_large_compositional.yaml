@@ -73,7 +73,7 @@ experiment:
           hypotheses_updater_class: ${monty.class:tbp.monty.frameworks.models.evidence_matching.burst_sampling.BurstSamplingHypothesesUpdater}
           hypotheses_updater_args:
             max_nneighbors: 10
-          _target_: tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingEvidenceGraphLM
           max_match_distance: 0.01
           tolerances:
             patch_2:
@@ -416,16 +416,13 @@ experiment:
     recognition_strategy:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
-      - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
+      - _target_: tbp.monty.experiment.recognition_strategy.TerminalConditions
         match_criterion:
           _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-          count: 4
-        min_train_steps: 3
-        min_eval_steps: 3
-        num_exploratory_steps: 1000
+          count: 3
+        min_steps: 3
       - _target_: tbp.monty.experiment.recognition_strategy.ObjectRecognition
-        max_train_steps: 250
-        max_eval_steps: 500
+        max_steps: 250
         max_total_steps: 500
     logging:
       python_log_level: INFO
@@ -441,8 +438,10 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ${constants.compositional_pretrained_dir}/supervised_pre_training_cows_large_2d_children/pretrained/
     seed: 42
-    supervised_lm_ids:
-    - learning_module_2
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: supervised
   _target_: tbp.monty.frameworks.experiments.pretraining_experiments.MontySupervisedObjectPretrainingExperiment
 episodes: all
 num_parallel: 16

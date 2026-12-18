@@ -9,9 +9,9 @@
 
 from typing import Protocol
 
+from tbp.monty.experiment.lm_memory import DetectedObject
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import RecognitionStatus
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 
 __all__ = [
     "ExperimentLearningModule",
@@ -45,23 +45,22 @@ class ExperimentLearningModule(Protocol):
         """
         ...
 
+    def overwrite_detected_object(self, detected: DetectedObject) -> None:
+        """Replace the object and pose the LM detected with `detected`.
+
+        The next `update_ltm_from_stm()` stores the episode under this object and pose.
+
+        Args:
+            detected: The object and pose to store the episode under.
+        """
+        ...
+
     def update_ltm_from_stm(self) -> None:
         """Update long-term memory from short-term memory buffer."""
         ...
 
     def fixme_update_ground_truth(self) -> None:
         """Update internal state based on ground truth."""
-        ...
-
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        """Set the experiment mode.
-
-        Update state variables based on which method (train or evaluate) is being called
-        at the experiment level.
-
-        Args:
-            mode: The experiment mode.
-        """
         ...
 
     @property

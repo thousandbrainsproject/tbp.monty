@@ -26,7 +26,6 @@ from tbp.monty.experiment.sensor_module import ResettableSensorModule
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.motor_system_state import (
     AgentState,
     ProprioceptiveState,
@@ -80,9 +79,7 @@ class RuntimeMonty(Protocol):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> Sequence[Action]:
-        """Take a matching, exploratory, or custom user-defined step.
-
-        Step taken depends on the value of self.step_type.
+        """Take a step.
 
         Args:
             ctx: The runtime context.
@@ -240,14 +237,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
     ) -> None:
         pass
 
-    @abc.abstractmethod
-    def update_ltm(self) -> None:
-        pass
-
-    @abc.abstractmethod
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        pass
-
 
 @dataclass
 class LearningModuleMessages:
@@ -319,7 +308,6 @@ class RuntimeLearningModule(Protocol):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],
         lm_votes: Collection[Message],
-        compute_possible_matches: bool = True,
     ) -> None:
         """Receive and process messages.
 
@@ -329,7 +317,6 @@ class RuntimeLearningModule(Protocol):
             lm_percepts: Percepts from learning modules.
             lm_contexts: Contexts from learning modules.
             lm_votes: Votes from learning modules.
-            compute_possible_matches: Whether to compute possible matches.
         """
         ...
 
@@ -376,10 +363,6 @@ class LearningModule(
 
     @abc.abstractmethod
     def fixme_update_ground_truth(self) -> None:
-        pass
-
-    @abc.abstractmethod
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
         pass
 
     @abc.abstractmethod

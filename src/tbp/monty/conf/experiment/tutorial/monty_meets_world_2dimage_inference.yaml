@@ -9,7 +9,7 @@ defaults:
   - /environment: two_d_data_standard
   - /env_interface: eval_worldimages
   - /env_interface/transform: none
-  - /termination: any1_objectrecognition_t1000_e500_tot6000
+  - /termination: max500_tot6000
   - /logging: basic_warning_wandb_evidence_eval_runs
   - /telemetry: warning
 
@@ -21,7 +21,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_numenta_lab_obj/pretrained/
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
     logging:
       run_name: monty_meets_world_2dimage_inference

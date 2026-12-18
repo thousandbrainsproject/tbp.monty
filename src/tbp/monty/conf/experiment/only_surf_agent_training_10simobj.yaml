@@ -3,13 +3,13 @@
 defaults:
   - /monty: graph
   - /monty/motor_system: surface_curvature_informed_goal0
-  - /monty/learning_module: displacement_delta
+  - /monty/learning_module: no_matching_displacement_delta
   - /monty/sensor_module: camera_surf_rgba
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_surf_agent
   - /env_interface: train_simobj_predefined
   - /env_interface/transform: depthto3d_sensor2_semantic0_clip
-  - /termination: any1_any_mfgm_t3e3exp1000_steplimit_mint3ec_exp1000_maxt1000e500tot6000
+  - /termination: max1000_tot6000
   - /logging: silent_warning_train
 
 experiment:
@@ -20,6 +20,7 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
     logging:
       run_name: surf_agent_1lm_10similarobj

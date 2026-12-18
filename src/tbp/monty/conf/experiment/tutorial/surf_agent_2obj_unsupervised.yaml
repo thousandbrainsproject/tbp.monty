@@ -14,7 +14,7 @@ defaults:
   # collect more information about it. It also requires at least 100 train steps (`t100`) before
   # recognizing an object to avoid early misclassifications when we have few objects in
   # memory.
-  - /termination: any1_any_mfgm_t100e3exp1000_t2000e500tot5000
+  - /termination: any1_min1100_max2000_tot5000
   - /logging: basic_info_monty_runs
   - /telemetry: info
 
@@ -26,7 +26,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     do_eval: false
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}

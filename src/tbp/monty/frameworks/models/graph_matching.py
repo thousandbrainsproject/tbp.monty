@@ -20,13 +20,13 @@ import torch
 from tbp.monty import telemetry
 from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
+from tbp.monty.experiment.lm_memory import DetectedObject
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import (
     RecognitionConclusion,
     RecognitionStatus,
 )
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
     LearningModuleMessages,
@@ -278,11 +278,9 @@ class MontyForGraphMatching(MontyBase):
 
     def _set_time_outs(self) -> None:
         """Set terminal state of LMs that are not done yet to time_out."""
-        # Don't set LM states to time out if we were in exploratory mode
-        if self.step_type != "exploratory_step":
-            for lm in self.learning_modules:
-                if lm.terminal_state is None:
-                    lm.terminal_state = "time_out"
+        for lm in self.learning_modules:
+            if lm.terminal_state is None:
+                lm.terminal_state = "time_out"
 
 
 class GraphLM(LearningModule):
@@ -313,9 +311,6 @@ class GraphLM(LearningModule):
             self.gsg = GraphGoalGenerator(self)
             self.gsg.parent_lm = self
 
-        self.mode: ExperimentMode | None = (
-            None  # initialize to neither training nor testing
-        )
         # Dictionaries to tell which objects were involved in building a graph
         # and which graphs correspond to each target object
         self.target_to_graph_id = {}
@@ -381,7 +376,6 @@ class GraphLM(LearningModule):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
         lm_votes: Collection[Message],  # noqa: ARG002
-        compute_possible_matches: bool = True,
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
             self.add_lm_processing_to_buffer_stats(lm_processed=False)
@@ -395,12 +389,6 @@ class GraphLM(LearningModule):
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
-
-        # TODO: Remove this early return.
-        #       It is the difference between an exploratory step and a matching step.
-        if not compute_possible_matches:
-            self.add_lm_processing_to_buffer_stats(lm_processed=True)
-            return
 
         if first_movement_detected:
             logger.debug("performing matching step.")
@@ -463,15 +451,24 @@ class GraphLM(LearningModule):
             region=region,
         )
 
+    def overwrite_detected_object(self, detected: DetectedObject) -> None:
+        self.detected_object = detected.object_name
+        self.buffer.stats["possible_matches"] = [detected.object_name]
+        self.buffer.stats["detected_location_on_model"] = detected.location_on_model
+        self.buffer.stats["detected_location_rel_body"] = detected.location_rel_body
+        self.buffer.stats["detected_rotation"] = detected.euler_rotation
+        self.detected_rotation_r = detected.rotation.inv()
+        self.buffer.stats["detected_scale"] = detected.scale
+
     def update_ltm_from_stm(self) -> None:
-        """If training, update memory from buffer."""
-        if self.mode is ExperimentMode.TRAIN and len(self.buffer) > 0:
+        """Update memory from buffer."""
+        if len(self.buffer) > 0:
             logger.info(f"\n---Updating memory of {self.learning_module_id}---")
             self._update_memory()
 
     def fixme_update_ground_truth(self) -> None:
-        """If training, update ground truth."""
-        if self.mode is ExperimentMode.TRAIN and len(self.buffer) > 0:
+        """Update ground truth."""
+        if len(self.buffer) > 0:
             self._update_target_graph_mapping(self.detected_object, self.primary_target)
 
     def send_out_vote(self) -> Any:
@@ -581,9 +578,6 @@ class GraphLM(LearningModule):
         return RecognitionStatus(conclusion=conclusion)
 
     # ------------------ Getters & Setters ---------------------
-
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        self.mode = mode
 
     def set_detected_object(self, terminal_state):
         """Set the current graph ID.
