@@ -52,7 +52,6 @@ defaults:
   # /termination specifies when an episode ends. We end the episode after the
   # learning module has processed 3 steps, or after 5 steps in total.
   - /termination: max3_tot5
-
   # /logging specifies the logging configuration to use. We tell Monty to use
   # the SILENT data logging mode, Python to use the WARNING log level, and we
   # output the data logs and python logs where training models are saved.

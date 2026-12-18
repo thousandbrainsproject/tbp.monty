@@ -74,9 +74,15 @@ class NoMatchingDisplacementGraphLM(DisplacementGraphLM):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
         lm_votes: Collection[Message],  # noqa: ARG002
-        compute_possible_matches: bool = True,  # noqa: ARG002
     ) -> None:
         buffer_percepts(self, sm_percepts, lm_percepts, self._add_displacements)
+
+    def update_terminal_condition(self) -> None:
+        """Leave the terminal state as it is.
+
+        This learning module has no hypotheses to check, so it never reaches "match"
+        or "no_match" on its own.
+        """
 
 
 class NoMatchingEvidenceGraphLM(EvidenceGraphLM):
@@ -94,6 +100,12 @@ class NoMatchingEvidenceGraphLM(EvidenceGraphLM):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
         lm_votes: Collection[Message],  # noqa: ARG002
-        compute_possible_matches: bool = True,  # noqa: ARG002
     ) -> None:
         buffer_percepts(self, sm_percepts, lm_percepts, self._add_displacements)
+
+    def update_terminal_condition(self) -> None:
+        """Leave the terminal state as it is.
+
+        This learning module has no hypotheses to check, so it never reaches "match"
+        or "no_match" on its own.
+        """

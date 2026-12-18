@@ -146,8 +146,7 @@ experiment:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
       - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
-        max_train_steps: 1000
-        max_eval_steps: 1000
+        max_steps: 1000
       - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
         max_total_steps: 6000
     logging:

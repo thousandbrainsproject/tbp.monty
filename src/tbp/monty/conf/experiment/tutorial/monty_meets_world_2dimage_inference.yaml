@@ -9,7 +9,7 @@ defaults:
   - /environment: two_d_data_standard
   - /env_interface: eval_worldimages
   - /env_interface/transform: none
-  - /termination: any1_objectrecognition_t1000_e500_tot6000
+  - /termination: max500_tot6000
   - /logging: basic_warning_wandb_evidence_eval_runs
   - /telemetry: warning
 

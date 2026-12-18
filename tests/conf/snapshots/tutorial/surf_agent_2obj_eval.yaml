@@ -160,10 +160,12 @@ experiment:
         - ${np.array:[81.0, 33.0, 90.0]}
     eval_env_interface_class: ${monty.class:tbp.monty.experiment.environment.OneObjectPerEpisodeInterface}
     recognition_strategy:
-      _target_: tbp.monty.experiment.recognition_strategy.ObjectRecognition
-      max_train_steps: 1000
-      max_eval_steps: 500
-      max_total_steps: 5000
+      _target_: tbp.monty.experiment.recognition_strategy.Any
+      strategies:
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+        max_steps: 500
+      - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
+        max_total_steps: 5000
     logging:
       python_log_level: INFO
       python_log_to_file: true

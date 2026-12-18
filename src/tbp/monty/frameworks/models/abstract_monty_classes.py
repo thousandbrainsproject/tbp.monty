@@ -79,9 +79,7 @@ class RuntimeMonty(Protocol):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> Sequence[Action]:
-        """Take a matching, exploratory, or custom user-defined step.
-
-        Step taken depends on the value of self.step_type.
+        """Take a step.
 
         Args:
             ctx: The runtime context.
@@ -310,7 +308,6 @@ class RuntimeLearningModule(Protocol):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],
         lm_votes: Collection[Message],
-        compute_possible_matches: bool = True,
     ) -> None:
         """Receive and process messages.
 
@@ -320,7 +317,6 @@ class RuntimeLearningModule(Protocol):
             lm_percepts: Percepts from learning modules.
             lm_contexts: Contexts from learning modules.
             lm_votes: Votes from learning modules.
-            compute_possible_matches: Whether to compute possible matches.
         """
         ...
 

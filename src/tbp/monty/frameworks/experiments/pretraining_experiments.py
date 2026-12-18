@@ -26,11 +26,11 @@ logger = logging.getLogger(__name__)
 
 
 class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
-    """Just run exploratory steps and tell the model the object and pose.
+    """Collect observations and tell the model the object and pose.
 
     This is used to pretrain models of objects such that we don't always have to start
-    learning from scratch. Since we provide the model with the object label and pose we
-    do not have to perform matching steps. We just run exploratory steps and use the
+    learning from scratch. Since we provide the model with the object label and pose,
+    a supervised learning module does not have to recognize the object. We use the
     collected observations to update the models in memory.
 
     NOTE: This is not really an experiment, it is more a pretraining step to generate

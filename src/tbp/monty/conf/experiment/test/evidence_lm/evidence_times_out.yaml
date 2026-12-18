@@ -9,7 +9,7 @@ defaults:
   - /environment: mujoco_dist_agent
   - /env_interface: test_train_2obj_predefined_eval_1obj_predefined
   - /env_interface/transform: depthto3d_sensor2_semantic0
-  - /termination: test_any1_any_mfgm_t3e3exp30_t2e2tot35
+  - /termination: test_any1_min33_max32_tot35
   - /logging: detailed_debug_monty_runs
 
 experiment:

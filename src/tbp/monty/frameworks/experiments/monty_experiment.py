@@ -38,7 +38,6 @@ from tbp.monty.experiment.lm_memory import (
 from tbp.monty.experiment.recognition_strategy import (
     RecognitionContext,
     RecognitionStrategy,
-    StepType,
 )
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.experiments.hooks import NoOpStepHook, StepHook
@@ -489,7 +488,7 @@ class MontyExperiment:
         Returns:
             PreEpisodeResult: Indicates whether to proceed with the episode.
         """
-        self._recognition_ctx = RecognitionContext(mode=self.experiment_mode)
+        self._recognition_ctx = RecognitionContext()
 
         if self.experiment_mode is ExperimentMode.TRAIN:
             logger.info(
@@ -544,10 +543,7 @@ class MontyExperiment:
             actions = self.run_step(ctx, self._recognition_ctx.step, actions)
             self._recognition_ctx.step += 1
             if self._should_update_step_counter():
-                if StepType(self.model.step_type) is StepType.EXPLORING:
-                    self._recognition_ctx.exploring_steps += 1
-                else:
-                    self._recognition_ctx.matching_steps += 1
+                self._recognition_ctx.matching_steps += 1
         if self._recognition_ctx.step < 3:
             logger.warning("Episode only ran %d steps!", self._recognition_ctx.step)
         else:
@@ -555,12 +551,8 @@ class MontyExperiment:
 
     def _recognition_complete(self) -> bool:
         result = self._recognition_strategy(
-            self._recognition_ctx,
-            self.model.learning_modules,
-            StepType(self.model.step_type),
+            self._recognition_ctx, self.model.learning_modules
         )
-        if result.start_exploring:
-            self.model.switch_to_exploratory_step()
         if result.time_out_lms:
             self.model.deal_with_time_out()
         return result.is_done

@@ -132,7 +132,6 @@ class FeatureGraphLM(GraphLM):
         lm_percepts: Collection[Message],
         lm_contexts: Collection[Message],  # noqa: ARG002
         lm_votes: Collection[Message],  # noqa: ARG002
-        compute_possible_matches: bool = True,
     ) -> None:
         if sm_percepts is not None and is_location_only_step(sm_percepts):
             self.add_lm_processing_to_buffer_stats(lm_processed=False)
@@ -146,12 +145,6 @@ class FeatureGraphLM(GraphLM):
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
-
-        # TODO: Remove this early return.
-        #       It is the difference between an exploratory step and a matching step.
-        if not compute_possible_matches:
-            self.add_lm_processing_to_buffer_stats(lm_processed=True)
-            return
 
         if first_movement_detected:
             logger.debug("performing matching step.")
