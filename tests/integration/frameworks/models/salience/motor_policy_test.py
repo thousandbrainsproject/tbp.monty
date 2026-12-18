@@ -173,7 +173,7 @@ class LookAtGoalTest(unittest.TestCase):
             sender_id="view_finder",
             sender_type="SM",
             process_features_in_lm=False,
-            goal_tolerances=None,
+            location_tolerance=None,
             info=None,
         )
         policy_result = self.motor_policy(

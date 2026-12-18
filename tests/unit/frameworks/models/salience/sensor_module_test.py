@@ -144,7 +144,7 @@ class SalienceSMTest(unittest.TestCase):
                 process_features_in_lm=False,
                 morphological_features=None,
                 non_morphological_features=None,
-                goal_tolerances=None,
+                location_tolerance=None,
                 sender_id="test",
                 sender_type="SM",
             )
@@ -158,7 +158,7 @@ class SalienceSMTest(unittest.TestCase):
             self.assertEqual(
                 g.non_morphological_features, expected_goal.non_morphological_features
             )
-            self.assertEqual(g.goal_tolerances, expected_goal.goal_tolerances)
+            self.assertEqual(g.location_tolerance, expected_goal.location_tolerance)
             self.assertEqual(g.sender_id, expected_goal.sender_id)
             self.assertEqual(g.sender_type, expected_goal.sender_type)
 

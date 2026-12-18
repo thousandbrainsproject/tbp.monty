@@ -45,8 +45,7 @@ experiment:
           max_nodes_per_graph: 2000
           gsg:
             _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-            goal_tolerances:
-              location: 0.015
+            location_tolerance: 0.015
             elapsed_steps_factor: 10
             min_post_goal_success_steps: 100
             x_percent_scale_factor: 0.75

@@ -146,7 +146,7 @@ class CMPAttributeValidationTest(unittest.TestCase):
         del self.message_args["morphological_features"]["pose_vectors"]
 
         with self.assertRaises(AssertionError) as raised:
-            Goal(goal_tolerances=None, **self.message_args)
+            Goal(location_tolerance=None, **self.message_args)
 
         self.assertEqual(
             str(raised.exception),
@@ -158,7 +158,7 @@ class CMPAttributeValidationTest(unittest.TestCase):
         self.message_args["morphological_features"]["pose_fully_defined"] = 1
 
         with self.assertRaises(AssertionError) as raised:
-            Goal(goal_tolerances=None, **self.message_args)
+            Goal(location_tolerance=None, **self.message_args)
 
         self.assertEqual(
             str(raised.exception),
@@ -181,7 +181,7 @@ class EncodeGoalTest(unittest.TestCase):
             "process_features_in_lm": True,
             "sender_id": "LM_0",
             "sender_type": "GSG",
-            "goal_tolerances": None,
+            "location_tolerance": None,
             "info": {
                 "hypothesis_to_test": {
                     "graph_id": "mug",

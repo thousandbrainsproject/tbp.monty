@@ -139,7 +139,7 @@ class SalienceSM(SensorModule):
                 sender_id=self._sensor_module_id,
                 sender_type="SM",
                 process_features_in_lm=False,
-                goal_tolerances=None,
+                location_tolerance=None,
             )
             for i in range(len(on_object.locations))
         ]

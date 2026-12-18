@@ -114,7 +114,7 @@ class LookAtGoalTest(unittest.TestCase):
                     sender_id="test",
                     sender_type="SM",
                     process_features_in_lm=False,
-                    goal_tolerances=None,
+                    location_tolerance=None,
                     info=None,
                 ),
             )
@@ -139,7 +139,7 @@ class LookAtGoalTest(unittest.TestCase):
                 sender_id="test",
                 sender_type="SM",
                 process_features_in_lm=False,
-                goal_tolerances=None,
+                location_tolerance=None,
                 info=None,
             ),
         )
@@ -166,7 +166,7 @@ class LookAtGoalTest(unittest.TestCase):
             sender_id="test",
             sender_type="SM",
             process_features_in_lm=False,
-            goal_tolerances=None,
+            location_tolerance=None,
             info=None,
         )
         policy = LookAtGoal(AGENT_ID, SENSOR_ID)
