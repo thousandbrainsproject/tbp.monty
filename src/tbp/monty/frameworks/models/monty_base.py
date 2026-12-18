@@ -24,7 +24,6 @@ from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
     Monty,
@@ -158,9 +157,6 @@ class MontyBase(Monty):
 
         # Counters, logging, default step_type
         self.step_type = "matching_step"
-        self.experiment_mode: ExperimentMode | None = (
-            None  # initialize to neither training nor testing
-        )
 
         if self.sm_to_lm_matrix is None:
             raise ValueError("sm_to_lm_matrix must be defined")
@@ -534,12 +530,6 @@ class MontyBase(Monty):
     def deal_with_time_out(self) -> None:
         """Call any functions and logging in case of a time out."""
         pass
-
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        self.experiment_mode = mode
-        self.step_type = "matching_step"
-        for lm in self.learning_modules:
-            lm.set_experiment_mode(mode)
 
     def reset(self) -> None:
         # TODO: move most (all?) of this logic to Experiment

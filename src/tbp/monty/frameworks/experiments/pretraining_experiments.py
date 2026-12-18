@@ -92,7 +92,6 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         """Save state_dict at the end of training."""
         self.experiment_mode = ExperimentMode.TRAIN
         self.logger_handler.pre_train(self.logger_args)
-        self.model.set_experiment_mode(self.experiment_mode)
         for _ in range(self.n_train_epochs):
             self.run_epoch()
         self.logger_handler.post_train(self.logger_args)

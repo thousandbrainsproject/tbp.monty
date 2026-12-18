@@ -27,7 +27,6 @@ from tbp.monty.experiment.recognition_status import (
     RecognitionStatus,
 )
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
     LearningModuleMessages,
@@ -314,9 +313,6 @@ class GraphLM(LearningModule):
             self.gsg = GraphGoalGenerator(self)
             self.gsg.parent_lm = self
 
-        self.mode: ExperimentMode | None = (
-            None  # initialize to neither training nor testing
-        )
         # Dictionaries to tell which objects were involved in building a graph
         # and which graphs correspond to each target object
         self.target_to_graph_id = {}
@@ -591,9 +587,6 @@ class GraphLM(LearningModule):
         return RecognitionStatus(conclusion=conclusion)
 
     # ------------------ Getters & Setters ---------------------
-
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        self.mode = mode
 
     def set_detected_object(self, terminal_state):
         """Set the current graph ID.

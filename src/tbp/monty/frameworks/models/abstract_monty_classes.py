@@ -26,7 +26,6 @@ from tbp.monty.experiment.sensor_module import ResettableSensorModule
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.motor_system_state import (
     AgentState,
     ProprioceptiveState,
@@ -240,10 +239,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
     ) -> None:
         pass
 
-    @abc.abstractmethod
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        pass
-
 
 @dataclass
 class LearningModuleMessages:
@@ -372,10 +367,6 @@ class LearningModule(
 
     @abc.abstractmethod
     def fixme_update_ground_truth(self) -> None:
-        pass
-
-    @abc.abstractmethod
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
         pass
 
     @abc.abstractmethod

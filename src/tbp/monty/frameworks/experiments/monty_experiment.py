@@ -139,10 +139,10 @@ class MontyExperiment:
         """Resets the random number generator using episode-specific seed."""
         episodes = (
             self.train_episodes
-            if self.model.experiment_mode is ExperimentMode.TRAIN
+            if self.experiment_mode is ExperimentMode.TRAIN
             else self.eval_episodes
         )
-        seed = episode_seed(self.config["seed"], self.model.experiment_mode, episodes)
+        seed = episode_seed(self.config["seed"], self.experiment_mode, episodes)
 
         if seed in self._rng_seed_history:
             logger.warning(f"RNG seed {seed} was used in a previous episode")
@@ -280,6 +280,7 @@ class MontyExperiment:
         if isinstance(self.env_interface, OneObjectPerEpisodeInterface):
             target = self.env_interface.primary_target
         return LoggerArgs(
+            mode=self.experiment_mode,
             episode_steps=self._recognition_ctx.step,
             matching_steps=self._recognition_ctx.matching_steps,
             total_train_steps=self.total_train_steps,
@@ -481,7 +482,6 @@ class MontyExperiment:
             self.logger_handler.model = self.model
         else:
             self.model.reset()
-        self.model.set_experiment_mode(self.experiment_mode)
 
     def pre_episode(self) -> PreEpisodeResult:
         """Call pre_episode on elements in experiment and set mode.
@@ -734,7 +734,6 @@ class MontyExperiment:
         logger.info(f"running {self.n_train_epochs} train epochs")
         self.experiment_mode = ExperimentMode.TRAIN
         self.logger_handler.pre_train(self.logger_args)
-        self.model.set_experiment_mode(self.experiment_mode)
         for _ in range(self.n_train_epochs):
             self.run_epoch()
         self.logger_handler.post_train(self.logger_args)
@@ -746,7 +745,6 @@ class MontyExperiment:
         # TODO: check that number of eval epochs is at least as many as length
         # of environment interface number of rotations
         self.logger_handler.pre_eval(self.logger_args)
-        self.model.set_experiment_mode(self.experiment_mode)
         for _ in range(self.n_eval_epochs):
             self.run_epoch()
         self.logger_handler.post_eval(self.logger_args)
