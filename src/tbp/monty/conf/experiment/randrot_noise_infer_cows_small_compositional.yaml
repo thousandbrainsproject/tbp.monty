@@ -22,7 +22,10 @@ experiment:
     n_eval_epochs: 10
     model_name_or_path: ${constants.compositional_pretrained_dir}/supervised_pre_training_cows_small_compositional/pretrained/
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: frozen
     python_log_level: DEBUG
     environment:
       env_init_args:

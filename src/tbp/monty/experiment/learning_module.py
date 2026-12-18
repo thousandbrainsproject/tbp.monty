@@ -9,6 +9,7 @@
 
 from typing import Protocol
 
+from tbp.monty.experiment.lm_memory import DetectedObject
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import RecognitionStatus
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
@@ -42,6 +43,16 @@ class ExperimentLearningModule(Protocol):
 
         Args:
             primary_target: The primary target for the learning module to recognize.
+        """
+        ...
+
+    def overwrite_detected_object(self, detected: DetectedObject) -> None:
+        """Replace the object and pose the LM detected with `detected`.
+
+        The next `update_ltm_from_stm()` stores the episode under this object and pose.
+
+        Args:
+            detected: The object and pose to store the episode under.
         """
         ...
 

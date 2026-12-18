@@ -425,7 +425,10 @@ experiment:
     n_eval_epochs: ${constants.rotations_3_count}
     model_name_or_path: ${constants.compositional_pretrained_dir}/supervised_pre_training_cows_large_compositional/pretrained/
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: frozen
     python_log_level: DEBUG
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
 episodes: all

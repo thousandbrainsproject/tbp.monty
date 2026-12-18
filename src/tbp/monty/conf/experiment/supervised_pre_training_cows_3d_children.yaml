@@ -21,8 +21,10 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids:
-      - learning_module_0
+    lm_memory:
+      learning_module_0: supervised
+      learning_module_1: frozen
+      learning_module_2: frozen
     environment:
       env_init_args:
         data_path: ${path.expanduser:${oc.env:MONTY_DATA}/compositional_objects_1.4_mujoco}

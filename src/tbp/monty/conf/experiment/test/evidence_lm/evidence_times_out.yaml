@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     logging:
       python_log_level: INFO
       run_name: ""

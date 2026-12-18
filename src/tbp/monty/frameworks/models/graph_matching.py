@@ -20,6 +20,7 @@ import torch
 from tbp.monty import telemetry
 from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
+from tbp.monty.experiment.lm_memory import DetectedObject
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import (
     RecognitionConclusion,
@@ -463,15 +464,24 @@ class GraphLM(LearningModule):
             region=region,
         )
 
+    def overwrite_detected_object(self, detected: DetectedObject) -> None:
+        self.detected_object = detected.object_name
+        self.buffer.stats["possible_matches"] = [detected.object_name]
+        self.buffer.stats["detected_location_on_model"] = detected.location_on_model
+        self.buffer.stats["detected_location_rel_body"] = detected.location_rel_body
+        self.buffer.stats["detected_rotation"] = detected.euler_rotation
+        self.detected_rotation_r = detected.rotation.inv()
+        self.buffer.stats["detected_scale"] = detected.scale
+
     def update_ltm_from_stm(self) -> None:
-        """If training, update memory from buffer."""
-        if self.mode is ExperimentMode.TRAIN and len(self.buffer) > 0:
+        """Update memory from buffer."""
+        if len(self.buffer) > 0:
             logger.info(f"\n---Updating memory of {self.learning_module_id}---")
             self._update_memory()
 
     def fixme_update_ground_truth(self) -> None:
-        """If training, update ground truth."""
-        if self.mode is ExperimentMode.TRAIN and len(self.buffer) > 0:
+        """Update ground truth."""
+        if len(self.buffer) > 0:
             self._update_target_graph_mapping(self.detected_object, self.primary_target)
 
     def send_out_vote(self) -> Any:

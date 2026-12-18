@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
     logging:
       output_dir: ${path.expanduser:${oc.env:MONTY_LOGS}/projects/monty_runs/}
       run_name: test_supervised_pre_training

@@ -44,10 +44,6 @@ class ExperimentMonty(Protocol):
         """
         ...
 
-    def update_ltm(self) -> None:
-        """Transfer short-term buffer to long-term memory."""
-        ...
-
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         """Set the experiment mode.
 

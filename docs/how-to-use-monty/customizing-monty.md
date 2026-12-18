@@ -44,7 +44,8 @@ experiment:
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_10distinctobj/pretrained/
     n_eval_epochs: ${constants.rotations_all_count}
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
     logging:
       run_name: my_experiment

@@ -77,9 +77,12 @@ experiment:
     model_name_or_path: ""
     # The random seed for the experiment.
     seed: 42
-    # The list of learning module IDs to supervise, or "all" to supervise all
-    # learning modules.
-    supervised_lm_ids: all
+    # What the experiment does with each learning module's memory after an
+    # episode: "supervised" stores the episode under the target object's label
+    # and pose, "unsupervised" stores it under the object and pose the learning
+    # module detected, and "frozen" leaves the memory unchanged.
+    lm_memory:
+      learning_module_0: supervised
     logging:
       # Every experiment has a unique run name. This is used to identify the
       # experiment in the logs and to save a trained model.

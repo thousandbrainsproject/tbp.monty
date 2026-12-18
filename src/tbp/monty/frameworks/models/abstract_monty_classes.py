@@ -241,10 +241,6 @@ class Monty(ExperimentMonty, RuntimeMonty, Snapshotable, metaclass=abc.ABCMeta):
         pass
 
     @abc.abstractmethod
-    def update_ltm(self) -> None:
-        pass
-
-    @abc.abstractmethod
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         pass
 

@@ -19,6 +19,7 @@ from typing import Any, Literal, Self, cast
 
 import hydra
 import numpy as np
+import numpy.typing as npt
 import torch
 from omegaconf import DictConfig, OmegaConf
 
@@ -28,6 +29,11 @@ from tbp.monty.experiment.environment import (
     OneObjectPerEpisodeInterface,
     SaccadeOnImageFromStreamInterface,
     SaccadeOnImageInterface,
+)
+from tbp.monty.experiment.lm_memory import (
+    LMMemory,
+    SupervisedDetections,
+    parse_lm_memory,
 )
 from tbp.monty.experiment.recognition_strategy import (
     RecognitionContext,
@@ -78,10 +84,12 @@ class MontyExperiment:
     show_sensor_output: bool
     live_plotter: LivePlotter
 
+    _lm_memory: dict[str, LMMemory]
     _recreation_mode: bool
     _monty_cfg: DictConfig | None  # dehydrated Monty config
     _monty_memo: Memento
     _step_hook: StepHook
+    _supervised_detections: SupervisedDetections | None
     _recognition_ctx: RecognitionContext
     _recognition_strategy: RecognitionStrategy
 
@@ -111,11 +119,9 @@ class MontyExperiment:
         else:
             self.model_path = None
         self.show_sensor_output = config["show_sensor_output"]
-        self.supervised_lm_ids = config["supervised_lm_ids"]
-        if self.supervised_lm_ids == "all":
-            self.supervised_lm_ids = list(
-                self.config["monty_config"]["learning_modules"].keys()
-            )
+        learning_module_ids = config["monty_config"]["learning_modules"].keys()
+        self._lm_memory = parse_lm_memory(config["lm_memory"], learning_module_ids)
+        self._supervised_detections = None
 
         if self.show_sensor_output:
             self.live_plotter = LivePlotter()
@@ -166,9 +172,24 @@ class MontyExperiment:
             state_dict = torch.load(model_path, weights_only=False)
             self.model.load_state_dict(state_dict)
 
+        if LMMemory.SUPERVISED in self._lm_memory.values():
+            self._supervised_detections = SupervisedDetections(
+                self._sensor_positions(config)
+            )
+
         self.load_environment_interfaces(config)
         self.init_monty_data_loggers(self.config["logging"])
         self.init_counters()
+
+    def _sensor_positions(self, config: dict[str, Any]) -> npt.NDArray[np.float64]:
+        if "agents" in config["environment"]["env_init_args"]:
+            agents_config = config["environment"]["env_init_args"]["agents"]
+            # Introspect the first agent partial to determine what the
+            # original sensor positions were.
+            # TODO: Support more than one agent, this assumes there's only one.
+            sensor_cfgs = agents_config[0].keywords["sensor_configs"]
+            return np.array([sensor["position"] for sensor in sensor_cfgs.values()])
+        return np.array([0, 0, 0])
 
     def init_env(self, env_init_func, env_init_args):
         self.env = env_init_func(**env_init_args)
@@ -487,6 +508,14 @@ class MontyExperiment:
 
         self.env_interface.pre_episode(self.rng)
 
+        if self._supervised_detections is not None:
+            # if it's the first time this object is shown, save its location. This is
+            # needed to provide the correct offset from the learned model when
+            # supervising.
+            self._supervised_detections.record_first_location(
+                self.env_interface.primary_target
+            )
+
         self.logger_handler.pre_episode(self.logger_args)
 
         if self.show_sensor_output:
@@ -572,7 +601,6 @@ class MontyExperiment:
         return self._step_hook(
             ctx,
             self.model,
-            self.supervised_lm_ids if self.supervised_lm_ids else [],
             step,
             observations,
             actions,
@@ -606,9 +634,10 @@ class MontyExperiment:
         logger we have already updated the target to graph mapping and will never
         get 'confused'/'FP'.
         """
+        self._overwrite_detected_objects()
         self.logger_handler.post_episode(self.logger_args)
 
-        self.model.update_ltm()
+        self._update_lm_memories()
         self._snapshot_monty()
 
         if self.experiment_mode is ExperimentMode.TRAIN:
@@ -620,6 +649,28 @@ class MontyExperiment:
 
         # move down here, otherwise env_interface.primary_target is already changed
         self.env_interface.post_episode()
+
+    def _overwrite_detected_objects(self) -> None:
+        """Tell supervised LMs the object and pose of the primary target.
+
+        This happens just before the LMs update their memory, so that supervised LMs
+        store the episode under the ground truth label and pose.
+        """
+        if self._supervised_detections is None:
+            return
+        target = self.env_interface.primary_target
+        for lm_index, lm in enumerate(self.model.learning_modules):
+            if self._lm_memory[lm.learning_module_id] is LMMemory.SUPERVISED:
+                detected = self._supervised_detections.detected_object(lm_index, target)
+                lm.overwrite_detected_object(detected)
+
+    def _update_lm_memories(self) -> None:
+        """Ask each LM that is not frozen to update its long-term memory."""
+        for lm in self.model.learning_modules:
+            if self._lm_memory[lm.learning_module_id] is LMMemory.FROZEN:
+                continue
+            lm.update_ltm_from_stm()
+            lm.fixme_update_ground_truth()
 
     def run_epoch(self):
         """Run epoch -> Run one episode for each object."""

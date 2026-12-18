@@ -21,6 +21,11 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
+      learning_module_1: supervised
+      learning_module_2: supervised
+      learning_module_3: supervised
+      learning_module_4: supervised
     logging:
       run_name: supervised_pre_training_5lms_all_objects

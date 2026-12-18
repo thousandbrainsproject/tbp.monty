@@ -400,7 +400,12 @@ experiment:
     python_log_level: DEBUG
     seed: 42
     show_sensor_output: false
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: frozen
+      learning_module_3: frozen
+      learning_module_4: frozen
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
 episodes: all
 num_parallel: 16
