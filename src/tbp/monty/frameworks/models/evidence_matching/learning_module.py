@@ -14,16 +14,17 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Collection
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 from scipy.spatial import KDTree
 
-from tbp.monty.cmp import Message, location_mean
+from tbp.monty.cmp import AttentionRegion, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
+from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
     EvidenceGraphMemory,
 )
@@ -231,32 +232,29 @@ class EvidenceGraphLM(GraphLM):
 
     def __init__(
         self,
-        max_match_distance,
-        tolerances: dict,
-        feature_weights: dict,
-        feature_evidence_increment=1,
+        max_match_distance: float,
+        tolerances: dict[str, dict[str, Any]],
+        feature_weights: dict[str, npt.NDArray[np.float64]],
+        feature_evidence_increment: int = 1,
         evidence_threshold_config: float | str = "all",
-        vote_evidence_threshold=0.8,
-        past_weight=1,
-        present_weight=1,
-        vote_weight=1,
-        object_evidence_threshold=1,
-        x_percent_threshold=10,
-        path_similarity_threshold=0.1,
-        pose_similarity_threshold=0.35,
-        required_symmetry_evidence=5,
-        max_graph_size=0.3,  # 30cm
-        max_nodes_per_graph=2000,
-        num_model_voxels_per_dim=50,  # -> voxel size = 6mm3 (0.006)
-        use_multithreading=True,
+        vote_evidence_threshold: float = 0.8,
+        past_weight: float = 1,
+        present_weight: float = 1,
+        vote_weight: float = 1,
+        object_evidence_threshold: int = 1,
+        x_percent_threshold: int = 10,
+        path_similarity_threshold: float = 0.1,
+        pose_similarity_threshold: float = 0.35,
+        required_symmetry_evidence: int = 5,
+        max_graph_size: float = 0.3,  # 30cm
+        max_nodes_per_graph: int = 2000,
+        num_model_voxels_per_dim: int = 50,  # -> voxel size = 6mm3 (0.006)
+        use_multithreading: bool = True,
         gsg: EvidenceGoalGenerator | None = None,
         hypotheses_updater_class: type[HypothesesUpdater] = DefaultHypothesesUpdater,
-        hypotheses_updater_args: dict | None = None,
-        *args,
-        **kwargs,
+        hypotheses_updater_args: dict[str, Any] | None = None,
     ) -> None:
-        kwargs["initialize_base_modules"] = False
-        super().__init__(*args, **kwargs)
+        super().__init__(initialize_base_modules=False)
         # --- LM components ---
         self.graph_memory = EvidenceGraphMemory(
             max_nodes_per_graph=max_nodes_per_graph,
@@ -350,20 +348,48 @@ class EvidenceGraphLM(GraphLM):
         super().reset_stm()
         self._init_EvidenceGraphLM()
 
-    def matching_step(
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        if self.buffer.last_location is None:
+            return
+
+        current_location = location_mean(messages)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
+        displacement = current_location - self.buffer.last_location
+        for graph_id, hypotheses in self._hypotheses.items():
+            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
+                hypotheses, displacement, graph_id
+            )
+        self.buffer.last_location = current_location.copy()
+
+    def receive(
         self,
         ctx: RuntimeContext,
-        percepts: Sequence[Message],
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],  # noqa: ARG002
+        compute_possible_matches: bool = True,
     ) -> None:
-        """Update the possible matches given an observation."""
-        if is_location_only_step(percepts):
-            self._displace_hypotheses(percepts)
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            self.add_lm_processing_to_buffer_stats(lm_processed=False)
+            self.stepwise_targets_list.append(self.stepwise_target_object)
             return
 
         first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*sm_percepts, *lm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
+
+        # TODO: Remove this early return.
+        #       It is the difference between an exploratory step and a matching step.
+        if not compute_possible_matches:
+            self.add_lm_processing_to_buffer_stats(lm_processed=True)
+            return
 
         if first_movement_detected:
             logger.debug("performing matching step.")
@@ -385,19 +411,41 @@ class EvidenceGraphLM(GraphLM):
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
 
-    def exploratory_step(
+        # TODO: Fix voting, currently there is no common voting message format
+        #       This is where voting handling would go.
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def send(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-        percepts: Sequence[Message],
-    ) -> None:
-        """Step without trying to recognize object (updating possible matches)."""
-        if is_location_only_step(percepts):
-            self._displace_hypotheses(percepts)
-            return
+    ) -> LearningModuleMessages:
+        contexts: dict[str, Message] = {}
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        votes = self.send_out_vote()
 
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
+        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+            goals = self.gsg.output_goals()
+        else:
+            goals = []
+
+        if goals:
+            region = AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+        else:
+            region = AttentionRegion.empty()
+
+        # TODO: Fix voting, current there is no common voting message format
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
 
     def receive_votes(self, vote_data):
         """Get evidence count votes and use to update own evidence counts.
@@ -881,30 +929,6 @@ class EvidenceGraphLM(GraphLM):
             self.previous_mlh = self.current_mlh
             self.current_mlh = self._calculate_most_likely_hypothesis()
 
-    def _displace_hypotheses(self, percepts: Sequence[Message]) -> None:
-        """Displace all hypotheses by the movement since the last location.
-
-        Evidence is not changed, so the MLH identity is invariant under displacement.
-        Updates `self.buffer.last_location` to the current location.
-
-        Args:
-            percepts: Percepts for the current location-only step.
-        """
-        if self.buffer.last_location is None:
-            return
-
-        sm_percepts = [p for p in percepts if p.is_from_sm()]
-        current_location = location_mean(sm_percepts)
-        assert current_location is not None, (
-            "Should have at least one sensor module percept with location"
-        )
-        displacement = current_location - self.buffer.last_location
-        for graph_id, hypotheses in self._hypotheses.items():
-            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
-                hypotheses, displacement, graph_id
-            )
-        self.buffer.last_location = current_location.copy()
-
     def _update_evidence(
         self,
         features: dict,
@@ -1142,17 +1166,13 @@ class EvidenceGraphLM(GraphLM):
         """
         return self.symmetry_evidence >= self.required_symmetry_evidence
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
-
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Check if we have reached a terminal condition for this episode."""
         if len(self.get_possible_matches()) != 1:
             # Clears the possible hypotheses by setting all hypotheses values to False.
             for hyp in self._hypotheses.values():
                 hyp.possible[:] = False
-        return super().update_terminal_condition()
+        super().update_terminal_condition()
 
     def _object_pose_to_features(self, pose: Rotation | None) -> OrientationMatrix:
         """Turn object orientation in Rotation into an OrientationMatrix.

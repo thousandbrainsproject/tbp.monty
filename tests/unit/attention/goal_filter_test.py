@@ -15,6 +15,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from tbp.monty.attention.goal_filter import HardGoalFilter, NoopGoalFilter
+from tbp.monty.attention.voxel_grid import VoxelGrid
 from tbp.monty.cmp import Goal
 from tests.strategies.cmp import goals
 from tests.unit.attention.strategies import (
@@ -36,7 +37,7 @@ class NoopGoalFilterTest(unittest.TestCase):
 class HardGoalFilterTest(unittest.TestCase):
     @given(voxel_grid=default_voxel_grid(voxels_strategy=st.just([])), goals=goals())
     def test_out_of_grid_goals_pass_when_grid_is_empty(
-        self, voxel_grid, goals: list[Goal]
+        self, voxel_grid: VoxelGrid, goals: list[Goal]
     ) -> None:
         self.assertEqual(HardGoalFilter()(voxel_grid, goals), goals)
 

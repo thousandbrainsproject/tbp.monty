@@ -23,7 +23,7 @@ import numpy.typing as npt
 import pandas as pd
 from omegaconf import DictConfig
 
-from tbp.monty.cmp import Message
+from tbp.monty.cmp import Location, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_strategy import StepType
@@ -581,7 +581,7 @@ class GraphLearningTest(BaseGraphTest):
             obs_to_learn.sender_id = sender_id
             obs_to_learn.location += offset
             offset_obs.append(obs_to_learn)
-            graph_lm.exploratory_step(self.ctx, [obs_to_learn])
+            graph_lm.receive(self.ctx, [obs_to_learn], [], [], [])
 
         graph_lm.detected_object = obj_name
         graph_lm.detected_rotation_r = None
@@ -654,7 +654,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -692,7 +692,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             print(graph_lm.get_possible_matches())
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
@@ -731,7 +731,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
             observation.location = observation.location + np.ones(3)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             print(graph_lm.get_possible_matches())
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
@@ -774,7 +774,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -812,7 +812,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for i, observation in enumerate(fake_obs_test):
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if i == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -837,7 +837,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 0,
@@ -857,7 +857,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for step, observation in enumerate(fake_obs_test):
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if step == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -891,7 +891,7 @@ class GraphLearningTest(BaseGraphTest):
             if not observation.pass_message:
                 pass
             else:
-                graph_lm.matching_step(self.ctx, [observation])
+                graph_lm.receive(self.ctx, [observation], [], [], [])
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
                     1,
@@ -968,16 +968,32 @@ class GraphLearningTest(BaseGraphTest):
                 monty.fixme_set_ground_truth(self.placeholder_target)
                 num_steps = tm0.num_observations(episode_num)
                 for step in range(num_steps):
+                    # TODO: Do not test code like this. If a test is reproducing logic
+                    # of some source code, then it highlights that there is a problem
+                    # with the test or the design of the code under test.
+                    #
                     # Manually run through the internal Monty steps since we aren't
-                    # using the data from the environment interface and are instead
-                    # providing faked observations.
-                    monty.sensor_module_outputs = [
-                        tm.episodes[episode_num].observations[step]
-                        for tm in trained_modules
-                    ]
-                    monty._step_learning_modules(ctx)
-                    monty._vote()
-                    monty._pass_goals()
+                    # using the data from the environment interface and instead we
+                    # bypass sensor modules and provide faked locations and percepts
+                    # directly into Monty.
+                    for idx, tm in enumerate(trained_modules):
+                        sensor_module_id = f"patch_{idx}"
+                        percept = tm.episodes[episode_num].observations[step]
+                        if percept.location is not None:
+                            monty._sm_locations[sensor_module_id] = Location(
+                                location=percept.location, sender_id=percept.sender_id
+                            )
+                        if percept.process_features_in_lm:
+                            monty._sm_percepts[sensor_module_id] = percept
+                    monty.attention_filter_sm_percepts()
+                    monty.path_integrate()
+                    for step_ in range(1):
+                        is_first_step = step_ == 0
+                        monty.learning_modules_receive(
+                            ctx, include_sm_percepts=is_first_step
+                        )
+                        monty.learning_modules_send(ctx)
+                        monty.learning_modules_vote()
                     exp._recognition_ctx.step += 1
                     step_type = StepType(exp.model.step_type)
                     if exp._should_update_step_counter():
