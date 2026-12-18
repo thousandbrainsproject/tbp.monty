@@ -31,6 +31,7 @@ from tbp.monty.frameworks.models.salience.strategies.vocus2.pyramids import (
     pyramid_collapse_mean,
     pyramid_combine_mean,
 )
+from tbp.monty.result import Err, Ok, Result
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ class OperatingLimits(Protocol):
         min_image_dim_size: int,
         center_sigma: float,
         surround_sigma: float,
-    ) -> ValueError | None: ...
+    ) -> Result[None, str]: ...
 
 
 class NoOperatingLimits(OperatingLimits):
@@ -87,8 +88,8 @@ class NoOperatingLimits(OperatingLimits):
         min_image_dim_size: int,  # noqa: ARG004
         center_sigma: float,  # noqa: ARG004
         surround_sigma: float,  # noqa: ARG004
-    ) -> ValueError | None:
-        return None
+    ) -> Result[None, str]:
+        return Ok(None)
 
 
 @dataclass(frozen=True)
@@ -137,7 +138,7 @@ class SafeOperatingLimits(OperatingLimits):
         min_image_dim_size: int,
         center_sigma: float,
         surround_sigma: float,
-    ) -> ValueError | None:
+    ) -> Result[None, str]:
         min_fractional_sigma = 1 / min_image_dim_size
         fractional_center_sigma = center_sigma / min_image_dim_size
         fractional_surround_sigma = surround_sigma / min_image_dim_size
@@ -148,7 +149,7 @@ class SafeOperatingLimits(OperatingLimits):
             < fractional_center_sigma
             + SafeOperatingLimits.min_fractional_sigma_separation
         ):
-            return ValueError(
+            return Err(
                 "Surround sigma must be greater than or equal to center_sigma + "
                 "min_fractional_sigma_separation."
             )
@@ -159,7 +160,7 @@ class SafeOperatingLimits(OperatingLimits):
             min_image_dim_size * SafeOperatingLimits.max_fractional_center_sigma
         )
         if not (center_min <= center_sigma <= center_max):
-            return ValueError(
+            return Err(
                 f"When smallest image dimension is {min_image_dim_size}, "
                 f"Center sigma must be greater than or equal to {center_min} "
                 f"and less than or equal to {center_max}. You provided {center_sigma}."
@@ -174,14 +175,14 @@ class SafeOperatingLimits(OperatingLimits):
             min_image_dim_size * SafeOperatingLimits.max_fractional_surround_sigma
         )
         if not (surround_min <= surround_sigma <= surround_max):
-            return ValueError(
+            return Err(
                 f"When smallest image dimension is {min_image_dim_size}, "
                 f"Surround sigma must be greater than or equal to {surround_min} "
                 f"and less than or equal to {surround_max}. "
                 f"You provided {surround_sigma}."
             )
 
-        return None
+        return Ok(None)
 
 
 class ColorChannelSalience:
@@ -239,16 +240,15 @@ class ColorChannelSalience:
         Raises:
             ValueError: If operating limits reject the image size.
         """
-        error = self._operating_limits.validate(
+        match self._operating_limits.validate(
             min(image.shape),
             self._center_sigma,
             self._surround_sigma,
-        )
-        if error is not None:
-            if ctx.suppress_runtime_errors:
-                logger.warning(str(error))
-            else:
-                raise ValueError(str(error))
+        ):
+            case Err(reason):
+                if not ctx.suppress_runtime_errors:
+                    raise ValueError(str(reason))
+                logger.warning(str(reason))
 
         center, surround = center_surround_pyramids(
             image,
