@@ -287,11 +287,11 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         patch[:, :3] += rng.normal(scale=DEPTH_NOISE, size=(PATCH_WIDTH**2, 3))
         direction_to_sensor = sensor_side * rotation.apply([0.0, 0.0, 1.0])
 
-        surface_normal, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, direction_to_sensor
         )
 
-        assert is_valid
+        assert surface_normal is not None
         np.testing.assert_allclose(
             surface_normal, direction_to_sensor, atol=NORMAL_TOLERANCE, rtol=0
         )
@@ -299,11 +299,11 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
     def test_noise_free_flat_patch_returns_plane_normal(self) -> None:
         plane_normal = TILTED.apply([0.0, 0.0, 1.0])
 
-        surface_normal, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             flat_patch(TILTED), PATCH_CENTER_INDEX, plane_normal
         )
 
-        assert is_valid
+        assert surface_normal is not None
         np.testing.assert_allclose(
             surface_normal, plane_normal, atol=DEFAULT_TOLERANCE, rtol=0
         )
@@ -312,41 +312,41 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         patch = flat_patch(TILTED)
         patch[PATCH_CENTER_INDEX, 3] = 0
 
-        _, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
         )
 
-        assert not is_valid
+        assert surface_normal is None
 
     def test_single_on_object_point_has_no_valid_surface_normal(self) -> None:
         patch = keep_on_object(flat_patch(TILTED), [PATCH_CENTER_INDEX])
 
-        _, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
         )
 
-        assert not is_valid
+        assert surface_normal is None
 
     def test_two_on_object_points_have_no_valid_surface_normal(self) -> None:
         patch = keep_on_object(
             flat_patch(TILTED), [PATCH_CENTER_INDEX, PATCH_CENTER_INDEX + 1]
         )
 
-        _, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
         )
 
-        assert not is_valid
+        assert surface_normal is None
 
     def test_collinear_on_object_points_have_no_valid_surface_normal(self) -> None:
         center_row = [PATCH_CENTER_INDEX + offset for offset in range(-4, 5)]
         patch = keep_on_object(flat_patch(TILTED), center_row)
 
-        _, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
         )
 
-        assert not is_valid
+        assert surface_normal is None
 
     def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(self) -> None:
         plane_normal = TILTED.apply([0.0, 0.0, 1.0])
@@ -358,11 +358,11 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         patch = keep_on_object(flat_patch(TILTED), left_half)
         patch[PATCH_CENTER_INDEX, :3] += 0.5 * PIXEL_SPACING * plane_normal
 
-        surface_normal, is_valid = surface_normal_total_least_squares(
+        surface_normal = surface_normal_total_least_squares(
             patch, PATCH_CENTER_INDEX, plane_normal
         )
 
-        assert is_valid
+        assert surface_normal is not None
         np.testing.assert_allclose(
             surface_normal, plane_normal, atol=NORMAL_TOLERANCE, rtol=0
         )

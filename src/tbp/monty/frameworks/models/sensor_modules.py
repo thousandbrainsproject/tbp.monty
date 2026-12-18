@@ -363,9 +363,14 @@ class ObservationProcessor:
         cam_to_world: np.ndarray,
     ) -> tuple[np.ndarray, bool]:
         if self._surface_normal_method == SurfaceNormalMethod.TLS:
-            surface_normal, valid_sn = surface_normal_total_least_squares(
+            surface_normal = surface_normal_total_least_squares(
                 obs_3d, center_id, cam_to_world[:3, 2]
             )
+            valid_sn = surface_normal is not None
+            if surface_normal is None:
+                # Downstream feature extraction still expects a vector, so use a
+                # placeholder; valid_sn marks it as meaningless.
+                surface_normal = np.array([0.0, 0.0, 1.0])
         elif self._surface_normal_method == SurfaceNormalMethod.OLS:
             surface_normal, valid_sn = surface_normal_ordinary_least_squares(
                 sensor_frame_data, cam_to_world, center_id
