@@ -14,8 +14,10 @@ from dataclasses import dataclass
 class Ok[T]:
     value: T
 
+
 @dataclass(frozen=True, slots=True)
 class Err[E]:
     value: E
+
 
 type Result[T, E] = Ok[T] | Err[E]
