@@ -31,6 +31,14 @@ from tests.strategies.cmp import attention_regions, message, messages
 
 
 class LocationMeanTest(unittest.TestCase):
+    @given(messages=messages(location_strategy=float64_array((3,)), min_messages=1))
+    def test_returns_mean_of_locations(self, messages: list[Message]) -> None:
+        expected_mean = np.mean(
+            [m.location for m in messages if m.location is not None], axis=0
+        )
+        actual_mean = location_mean(messages)
+        np.testing.assert_array_equal(expected_mean, actual_mean)
+
     @given(
         messages=messages(location_strategy=float64_array((3,))),
         none_message=message(location_strategy=st.just(None)),
