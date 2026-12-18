@@ -8,18 +8,18 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from tbp.monty.cmp import Message
 
 
-def is_location_only_step(percepts: Sequence[Message]) -> bool:
+def is_location_only_step(percepts: Collection[Message]) -> bool:
     """Whether no sensor-module percept carries features this step.
 
     Args:
-        percepts: Sequence of Message objects.
+        percepts: Collection of Messages.
 
     Returns:
         True if none of the sensor-module percepts carry features.

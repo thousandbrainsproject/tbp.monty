@@ -22,47 +22,61 @@ from tbp.monty.cmp import AttentionRegion, Goal, Message, encode_goal, location_
 from tbp.monty.frameworks.models.buffer import BufferEncoder
 from tbp.monty.geometry import Rotation, SurfaceNormal
 from tests.strategies.arrays import (
+    float64_array,
     float_array_n_by_3,
     float_array_not_1d,
     float_array_not_n_by_3,
 )
-from tests.strategies.cmp import attention_regions
+from tests.strategies.cmp import attention_regions, message, messages
 
 
-def _message(
-    sender_type: Literal["SM", "LM"],
-    location: npt.NDArray[np.float64] | None,
-) -> Message:
-    return Message(
-        location=location,
-        morphological_features={},
-        non_morphological_features={},
-        confidence=1.0,
-        pass_message=True,
-        sender_id=f"{sender_type}_0",
-        sender_type=sender_type,
-        process_features_in_lm=False,
+class LocationMeanTest(unittest.TestCase):
+    @given(messages=messages(location_strategy=float64_array((3,)), min_messages=1))
+    def test_returns_mean_of_locations(self, messages: list[Message]) -> None:
+        expected_mean = np.mean([m.location for m in messages], axis=0)
+        actual_mean = location_mean(messages)
+        np.testing.assert_array_equal(expected_mean, actual_mean)
+
+    @given(
+        messages=messages(location_strategy=float64_array((3,))),
+        none_message=message(location_strategy=st.just(None)),
+        data=st.data(),
     )
+    def test_filters_out_none_locations(
+        self, messages: list[Message], none_message: Message, data: st.DataObject
+    ) -> None:
+        mean = location_mean(messages)
 
+        # inclusive of len(messages) to allow insertion at the end
+        index = data.draw(st.integers(0, len(messages)), label="index")
+        messages.insert(index, none_message)
 
-class CMPMessageTest(unittest.TestCase):
-    def test_is_from_sm(self):
-        self.assertTrue(_message("SM", np.zeros(3)).is_from_sm())
-        self.assertFalse(_message("LM", np.zeros(3)).is_from_sm())
+        mean_with_none = location_mean(messages)
 
-    def test_location_mean_filters_out_none_locations(self):
-        messages = [
-            _message("SM", np.array([0.0, 0.0, 0.0])),
-            _message("SM", None),
-            _message("SM", np.array([2.0, 4.0, 6.0])),
-        ]
-        np.testing.assert_array_equal(
-            location_mean(messages), np.mean([[0.0, 0.0, 0.0], [2.0, 4.0, 6.0]], axis=0)
-        )
+        np.testing.assert_array_equal(mean, mean_with_none)
 
-    def test_location_mean_none_when_no_location(self):
+    @given(none_message=message(location_strategy=st.just(None)))
+    def test_returns_none_when_no_valid_locations(self, none_message: Message) -> None:
+        self.assertIsNone(location_mean([none_message]))
         self.assertIsNone(location_mean([]))
-        self.assertIsNone(location_mean([_message("SM", None)]))
+
+
+class MessageIsFromSMTest(unittest.TestCase):
+    @given(
+        from_sm=message(sender_strategy=st.just(("sensor_module", "SM"))),
+    )
+    def test_returns_true_for_message_from_sensor_module(
+        self, from_sm: Message
+    ) -> None:
+        self.assertTrue(from_sm.is_from_sm())
+
+    @given(
+        from_lm=message(sender_strategy=st.just(("learning_module", "LM"))),
+    )
+    def test_returns_false_for_message_not_from_sensor_module(
+        self, from_lm: Message
+    ) -> None:
+        self.assertFalse(from_lm.is_from_sm())
 
 
 class _MessageArgs(TypedDict):

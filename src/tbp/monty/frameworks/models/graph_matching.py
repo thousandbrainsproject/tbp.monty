@@ -18,7 +18,7 @@ import numpy.typing as npt
 import torch
 
 from tbp.monty import telemetry
-from tbp.monty.cmp import AttentionRegion, Goal, Message, location_mean
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.experiment.recognition_status import (
@@ -29,6 +29,7 @@ from tbp.monty.frameworks.environments.environment import SemanticID
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
+    LearningModuleMessages,
     LMMemory,
 )
 from tbp.monty.frameworks.models.buffer import FeatureAtLocationBuffer
@@ -152,51 +153,11 @@ class MontyForGraphMatching(MontyBase):
 
         self.load_state_dict(new_state_dict)
 
-    # ======================= Private ==========================
-    # ------------------- Main Algorithm -----------------------
-
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        """Collect inputs and step each learning module."""
-        for i in range(len(self.learning_modules)):
-            sensory_inputs = self._collect_inputs_to_lm(i)
-            # If LM has any inputs, take a step
-            if sensory_inputs:
-                self._set_stepwise_targets(self.learning_modules[i], sensory_inputs)
-
-                if self.step_type == "matching_step":
-                    input_channels = [obs.sender_id for obs in sensory_inputs]
-                    logger.info(
-                        f"Sending input from {input_channels}"
-                        f" to {self.learning_modules[i].learning_module_id}"
-                    )
-                lm_step_method = getattr(self.learning_modules[i], self.step_type)
-                assert callable(lm_step_method), f"{lm_step_method} must be callable"
-                lm_step_method(ctx, sensory_inputs)
-                if self.step_type == "matching_step":
-                    logger.debug(f"Stepping learning module {i}")
-
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=not is_location_only_step(sensory_inputs)
-                )
-            else:
-                if self.step_type == "matching_step":
-                    logger.info(f"Skipping step on learning module {i}")
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=False
-                )
-
-                """
-                Target-object remains unchanged if we're not passing information
-                to the LM
-                NOTE we may want to change this if we eventually want it to e.g.
-                classify when it's off an object (i.e. "off-object" is the target); this
-                could be done at the same time as we add better handling of off-object
-                observations
-                TODO make use of a buffer method to handle the below logging
-                """
-                self.learning_modules[i].stepwise_targets_list.append(
-                    self.learning_modules[i].stepwise_target_object
-                )
+    def _deliver_votes(self, votes_per_lm: Sequence[Any]) -> None:
+        combined_votes = self._combine_votes(votes_per_lm)
+        for i, lm in enumerate(self.learning_modules):
+            self.send_vote_to_lm(lm, i, combined_votes)
+            self.update_stats_after_vote(lm)
 
     def _combine_votes(self, votes_per_lm):
         """Combine outgoing votes using lm_to_lm_vote_matrix matrix.
@@ -315,64 +276,6 @@ class MontyForGraphMatching(MontyBase):
                 combined_votes.append(vote)
         return combined_votes
 
-    def _vote(self):
-        """Use lm_to_lm_vote_matrix to transmit votes between LMs."""
-        if self.lm_to_lm_vote_matrix is not None:
-            # Send out votes
-            votes_per_lm = []
-            for i in range(len(self.learning_modules)):
-                votes_per_lm.append(self.learning_modules[i].send_out_vote())
-
-            combined_votes = self._combine_votes(votes_per_lm)
-            # Receive votes
-            for i in range(len(self.learning_modules)):
-                logger.debug(f"------ Sending votes to LM {i} -------")
-                self.send_vote_to_lm(self.learning_modules[i], i, combined_votes)
-                self.update_stats_after_vote(self.learning_modules[i])
-
-        # Log possible matches
-        for lm in self.learning_modules:
-            pm = (
-                lm.get_possible_matches()
-                if lm.buffer.get_num_observations_on_object()
-                else []
-            )
-            logger.info(f"Possible matches for {lm.learning_module_id}: {pm}")
-
-    # ------------------------ Helper --------------------------
-    def _set_stepwise_targets(self, lm, sensory_inputs):
-        """Set the "stepwise" target for each learning module.
-
-        Based on the current sensory input, set the 'stepwise' target for each
-        learning module, i.e. the class label of the object it is actually receiving
-        sensory input from
-
-        TODO separate this out with the new Observation class; also the LM should
-        have its own method to update this attribute, rather than the Monty class
-        changing this
-        TODO: Add unit tests for this
-        """
-        try:
-            lm.stepwise_target_object = self.semantic_id_to_label[
-                SemanticID(sensory_inputs[0]._semantic_id)
-            ]
-            logger.debug(f"Stepwise target: {lm.stepwise_target_object}")
-        except KeyError:
-            # Semantic sensor may not be available, or the "patch" key
-            # may be different
-            logger.debug("Semantic ID not available for stepwise-targets")
-            lm.stepwise_target_object = "no_label"
-        except TypeError:
-            # semantic_id_to_label is not specified, e.g. in unit tests
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-        except AttributeError:
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-
-        # Add logging information : TODO use the buffer to log this appropriately
-        lm.stepwise_targets_list.append(lm.stepwise_target_object)
-
     def _set_time_outs(self) -> None:
         """Set terminal state of LMs that are not done yet to time_out."""
         # Don't set LM states to time out if we were in exploratory mode
@@ -392,11 +295,10 @@ class GraphLM(LearningModule):
     primary_target: str | None
     terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"] | None
 
-    def __init__(self, initialize_base_modules=True) -> None:
+    def __init__(self, initialize_base_modules: bool = True) -> None:
         """Initialize general Learning Module based on graphs.
 
         Args:
-            rng: The random number generator.
             initialize_base_modules: Provides option to not intialize
                 the base modules if more specialized versions will be initialized in
                 child LMs. Defaults to True.
@@ -469,19 +371,36 @@ class GraphLM(LearningModule):
         self.stepwise_target_object = None
         self.stepwise_targets_list = []
 
-    def matching_step(
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        pass
+
+    def receive(
         self,
         ctx: RuntimeContext,
-        percepts: Sequence[Message],
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],  # noqa: ARG002
+        compute_possible_matches: bool = True,
     ) -> None:
-        """Update the possible matches given an observation."""
-        if is_location_only_step(percepts):
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            self.add_lm_processing_to_buffer_stats(lm_processed=False)
+            self.stepwise_targets_list.append(self.stepwise_target_object)
             return
 
         first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*sm_percepts, *lm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
+
+        # TODO: Remove this early return.
+        #       It is the difference between an exploratory step and a matching step.
+        if not compute_possible_matches:
+            self.add_lm_processing_to_buffer_stats(lm_processed=True)
+            return
 
         if first_movement_detected:
             logger.debug("performing matching step.")
@@ -503,18 +422,46 @@ class GraphLM(LearningModule):
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
 
-    def exploratory_step(
+        # TODO: Fix voting, currently there is no common voting message format
+        #       This is where voting handling would go.
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def send(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-        percepts: Sequence[Message],
-    ) -> None:
-        """Step without trying to recognize object (updating possible matches)."""
-        if is_location_only_step(percepts):
-            return
+    ) -> LearningModuleMessages:
+        contexts: dict[str, Message] = {}
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        possible_matches = set(self.get_possible_matches())
+        all_objects = set(self.get_all_known_object_ids())
+        votes = all_objects.difference(possible_matches)
+        logger.debug(
+            f"PM: {possible_matches} out of all: {all_objects} -> vote: {votes}"
+        )
 
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
+        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+            goals = self.gsg.output_goals()
+        else:
+            goals = []
+
+        if goals:
+            region = AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+        else:
+            region = AttentionRegion.empty()
+
+        # TODO: Fix voting, current there is no common voting message format
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
 
     def update_ltm_from_stm(self) -> None:
         """If training, update memory from buffer."""
@@ -590,12 +537,8 @@ class GraphLM(LearningModule):
             )
         return AttentionRegion.empty()
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
-
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Update whether we have reached a terminal condition for this episode."""
         possible_matches = self.get_possible_matches()
         # no possible matches
         if len(possible_matches) == 0:
@@ -627,7 +570,6 @@ class GraphLM(LearningModule):
             if self.terminal_state == "match":
                 self.set_individual_ts(None)
             logger.info(f"{self.learning_module_id} did not recognize an object yet.")
-        return self.terminal_state
 
     @property
     def recognition_status(self) -> RecognitionStatus:
@@ -782,7 +724,9 @@ class GraphLM(LearningModule):
 
     # ------------------ Logging & Saving ----------------------
 
-    def set_individual_ts(self, terminal_state):
+    def set_individual_ts(
+        self, terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"]
+    ) -> None:
         logger.info(
             f"Setting terminal state of {self.learning_module_id} to {terminal_state}"
         )
@@ -812,7 +756,7 @@ class GraphLM(LearningModule):
             stats = self._add_detailed_stats(stats)
         return stats
 
-    def add_lm_processing_to_buffer_stats(self, lm_processed):
+    def add_lm_processing_to_buffer_stats(self, lm_processed: bool) -> None:
         """Update the buffer stats with whether the LM processed an observation.
 
         Add boolean of whether the LM processed an observation on this particular
@@ -915,7 +859,7 @@ class GraphLM(LearningModule):
             else:
                 self.target_to_graph_id[target_object].add(detected_object)
 
-    def _agent_moved_since_reset(self):
+    def _agent_moved_since_reset(self) -> bool:
         return len(self.buffer) > 0
 
     # ------------------------ Helper --------------------------

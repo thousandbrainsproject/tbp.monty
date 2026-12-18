@@ -9,9 +9,9 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -21,6 +21,36 @@ from tbp.monty.geometry import (
     SurfaceNormal,
     SurfacePoseVectors,
 )
+
+
+class HasOptionalLocation(Protocol):
+    @property
+    def location(self) -> npt.NDArray[np.float64] | None: ...
+
+
+class Location:
+    """Location message."""
+
+    _location: npt.NDArray[np.float64]
+    """Location to communicate."""
+    _sender_id: str
+    """ID of the sender."""
+
+    def __init__(
+        self,
+        location: npt.NDArray[np.float64],
+        sender_id: str,
+    ):
+        self._location = location
+        self._sender_id = sender_id
+
+    @property
+    def location(self) -> npt.NDArray[np.float64]:
+        return self._location
+
+    @property
+    def sender_id(self) -> str:
+        return self._sender_id
 
 
 class Message:
@@ -409,14 +439,16 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
     }
 
 
-def location_mean(messages: Sequence[Message]) -> npt.NDArray[np.float64] | None:
+def location_mean(
+    messages: Collection[HasOptionalLocation],
+) -> npt.NDArray[np.float64] | None:
     """Compute the mean location across messages.
 
     Args:
-        messages: Sequence of Message objects.
+        messages: collection of messages that might have locations.
 
     Returns:
-        The mean of the messages' locations, or None if no message has a location.
+        The mean of the messages' locations, or None if locations is empty.
     """
     locations = [m.location for m in messages if m.location is not None]
     if not locations:
