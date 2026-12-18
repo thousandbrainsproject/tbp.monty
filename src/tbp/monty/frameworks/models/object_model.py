@@ -13,8 +13,6 @@ import copy
 import logging
 from typing import TYPE_CHECKING, Any
 
-from tbp.monty.result import Err, Ok
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -297,8 +295,6 @@ class GraphObjectModel(ObjectModel):
                 sameness, as they will already have been compared in the past to
                 one-another, saving computation.
 
-        Raises:
-            ValueError: If k_n has less than 3 observations available.
 
         Returns:
             A NumpyGraph graph containing the observed features at
@@ -340,11 +336,7 @@ class GraphObjectModel(ObjectModel):
         )
 
         if k_n is not None:
-            match get_correct_k_n(k_n, num_nodes):
-                case Ok(adjusted_k_n):
-                    k_n = adjusted_k_n
-                case Err(error):
-                    raise ValueError(error)
+            k_n = get_correct_k_n(k_n, num_nodes)
 
             scipy_graph = kneighbors_graph(
                 locations_reduced, n_neighbors=k_n, include_self=False

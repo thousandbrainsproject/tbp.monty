@@ -21,7 +21,6 @@ from tbp.monty.frameworks.experiments.monty_experiment import MontyExperiment
 from tbp.monty.frameworks.models.object_model import GraphObjectModel
 from tbp.monty.frameworks.utils.graph_matching_utils import get_correct_k_n
 from tbp.monty.hydra import instantiate_experiment
-from tbp.monty.result import Err, Ok
 from tests import HYDRA_ROOT
 
 
@@ -141,13 +140,11 @@ class GraphBuildingTest(unittest.TestCase):
 
     def test_get_correct_k_n(self) -> None:
         # enough data points sampled, just add 1 to remove self connection
-        self.assertEqual(get_correct_k_n(5, 10), Ok(6))
+        self.assertEqual(get_correct_k_n(5, 10), 6)
         # not enough points sampled, set k_n to num points - 1
-        self.assertEqual(get_correct_k_n(5, 3), Ok(2))
+        self.assertEqual(get_correct_k_n(5, 3), 2)
         # not enough points to make edges
-        self.assertEqual(
-            get_correct_k_n(5, 2), Err("Not enough datapoints to adjust k_n")
-        )
+        self.assertEqual(get_correct_k_n(5, 2), None)
 
     def test_can_build_graph_supervised(self) -> None:
         exp = self.build_and_save_supervised_graph()
