@@ -19,13 +19,14 @@ import numpy.typing as npt
 
 from tbp.monty.frameworks.utils.spatial_arithmetics import get_more_directions_in_plane
 from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tbp.monty.result import Err, Ok, Result
 
 logger = logging.getLogger(__name__)
 
 MINIMUM_CURVATURE = 0.5
 
 
-def get_correct_k_n(k_n: int, num_datapoints: int) -> int | None:
+def get_correct_k_n(k_n: int, num_datapoints: int) -> Result[int, str]:
     """Determine k_n given the number of datapoints.
 
     The k_n specified in the hyperparameter may not be possible to achieve with the
@@ -36,7 +37,8 @@ def get_correct_k_n(k_n: int, num_datapoints: int) -> int | None:
         num_datapoints: Number of observations available to build the graph.
 
     Returns:
-        Adjusted k_n.
+        The result is an error if less than 3 datapoints are available, otherwise the
+        adjusted k_n.
     """
     # k_n will need to be one larger than how many edges you like since the
     # first nearest edge of a node is itself.
@@ -47,9 +49,9 @@ def get_correct_k_n(k_n: int, num_datapoints: int) -> int | None:
             k_n = num_datapoints - 1
             logger.debug(f"Setting k_n to {k_n}")
         else:
-            logger.error("not enough observations collected to build graph.")
-            return None
-    return k_n
+            logger.error("not enough datapoints to adjust k_n")
+            return Err("Not enough datapoints to adjust k_n")
+    return Ok(k_n)
 
 
 def get_unique_paths(possible_paths, threshold=0.01):
