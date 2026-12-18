@@ -244,7 +244,6 @@ PATCH_CENTER_INDEX = PATCH_WIDTH * (PATCH_WIDTH // 2) + PATCH_WIDTH // 2
 PIXEL_SPACING = 1e-4  # meters
 DEPTH_NOISE = 0.01 * PIXEL_SPACING
 NORMAL_TOLERANCE = 0.02  # per component, about 1 degree
-TILTED = Rotation.from_euler("xy", [30, -50], degrees=True)
 
 
 def flat_patch(rotation: Rotation) -> npt.NDArray[np.float64]:
@@ -296,11 +295,12 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
             surface_normal, direction_to_sensor, atol=NORMAL_TOLERANCE, rtol=0
         )
 
-    def test_noise_free_flat_patch_returns_plane_normal(self) -> None:
-        plane_normal = TILTED.apply([0.0, 0.0, 1.0])
+    @given(rotation=rotation_objs)
+    def test_noise_free_flat_patch_returns_plane_normal(self, rotation) -> None:
+        plane_normal = rotation.apply([0.0, 0.0, 1.0])
 
         surface_normal = surface_normal_total_least_squares(
-            flat_patch(TILTED), PATCH_CENTER_INDEX, plane_normal
+            flat_patch(rotation), PATCH_CENTER_INDEX, plane_normal
         )
 
         assert surface_normal is not None
@@ -308,54 +308,65 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
             surface_normal, plane_normal, atol=DEFAULT_TOLERANCE, rtol=0
         )
 
-    def test_patch_center_off_object_has_no_valid_surface_normal(self) -> None:
-        patch = flat_patch(TILTED)
+    @given(rotation=rotation_objs)
+    def test_patch_center_off_object_has_no_valid_surface_normal(
+        self, rotation
+    ) -> None:
+        patch = flat_patch(rotation)
         patch[PATCH_CENTER_INDEX, 3] = 0
 
         surface_normal = surface_normal_total_least_squares(
-            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+            patch, PATCH_CENTER_INDEX, rotation.apply([0.0, 0.0, 1.0])
         )
 
         assert surface_normal is None
 
-    def test_single_on_object_point_has_no_valid_surface_normal(self) -> None:
-        patch = keep_on_object(flat_patch(TILTED), [PATCH_CENTER_INDEX])
+    @given(rotation=rotation_objs)
+    def test_single_on_object_point_has_no_valid_surface_normal(self, rotation) -> None:
+        patch = keep_on_object(flat_patch(rotation), [PATCH_CENTER_INDEX])
 
         surface_normal = surface_normal_total_least_squares(
-            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+            patch, PATCH_CENTER_INDEX, rotation.apply([0.0, 0.0, 1.0])
         )
 
         assert surface_normal is None
 
-    def test_two_on_object_points_have_no_valid_surface_normal(self) -> None:
+    @given(rotation=rotation_objs)
+    def test_two_on_object_points_have_no_valid_surface_normal(self, rotation) -> None:
         patch = keep_on_object(
-            flat_patch(TILTED), [PATCH_CENTER_INDEX, PATCH_CENTER_INDEX + 1]
+            flat_patch(rotation), [PATCH_CENTER_INDEX, PATCH_CENTER_INDEX + 1]
         )
 
         surface_normal = surface_normal_total_least_squares(
-            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+            patch, PATCH_CENTER_INDEX, rotation.apply([0.0, 0.0, 1.0])
         )
 
         assert surface_normal is None
 
-    def test_collinear_on_object_points_have_no_valid_surface_normal(self) -> None:
+    @given(rotation=rotation_objs)
+    def test_collinear_on_object_points_have_no_valid_surface_normal(
+        self, rotation
+    ) -> None:
         center_row = [PATCH_CENTER_INDEX + offset for offset in range(-4, 5)]
-        patch = keep_on_object(flat_patch(TILTED), center_row)
+        patch = keep_on_object(flat_patch(rotation), center_row)
 
         surface_normal = surface_normal_total_least_squares(
-            patch, PATCH_CENTER_INDEX, TILTED.apply([0.0, 0.0, 1.0])
+            patch, PATCH_CENTER_INDEX, rotation.apply([0.0, 0.0, 1.0])
         )
 
         assert surface_normal is None
 
-    def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(self) -> None:
-        plane_normal = TILTED.apply([0.0, 0.0, 1.0])
+    @given(rotation=rotation_objs)
+    def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(
+        self, rotation
+    ) -> None:
+        plane_normal = rotation.apply([0.0, 0.0, 1.0])
         left_half = [
             index
             for index in range(PATCH_WIDTH**2)
             if index % PATCH_WIDTH <= PATCH_WIDTH // 2
         ]
-        patch = keep_on_object(flat_patch(TILTED), left_half)
+        patch = keep_on_object(flat_patch(rotation), left_half)
         patch[PATCH_CENTER_INDEX, :3] += 0.5 * PIXEL_SPACING * plane_normal
 
         surface_normal = surface_normal_total_least_squares(
