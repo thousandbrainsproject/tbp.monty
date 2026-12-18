@@ -23,7 +23,7 @@ from tbp.monty.geometry import (
 )
 
 
-class MaybeLocated(Protocol):
+class HasOptionalLocation(Protocol):
     @property
     def location(self) -> npt.NDArray[np.float64] | None: ...
 
@@ -439,7 +439,9 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
     }
 
 
-def location_mean(messages: Collection[MaybeLocated]) -> npt.NDArray[np.float64] | None:
+def location_mean(
+    messages: Collection[HasOptionalLocation],
+) -> npt.NDArray[np.float64] | None:
     """Compute the mean location across messages.
 
     Args:
