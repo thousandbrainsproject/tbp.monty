@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -69,10 +69,10 @@ class GraphGoalGenerator(GoalGenerator):
         of the GSG. This step is separated out to allow for dependency injection.
 
         Args:
-            location_tolerance: The tolerance for the location attribute of the Goal that can be
-                used by the GSG when determining whether a Goal is achieved. This is
-                not necessarily the same as an LM's tolerance used for matching, as
-                here we are evaluating whether a Goal is achieved.
+            location_tolerance: The tolerance for the location attribute of the Goal
+                that can be used by the GSG when determining whether a Goal is achieved.
+                This is not necessarily the same as an LM's tolerance used for matching,
+                as here we are evaluating whether a Goal is achieved.
             **kwargs: Additional keyword arguments. Unused.
         """
         # Do not access directly, use the property defined below.
@@ -212,8 +212,8 @@ class GraphGoalGenerator(GoalGenerator):
             therefore return False.
 
         Returns:
-            Whether the messages have locations that are apart by more than the specified
-            tolerance.
+            Whether the messages have locations that are apart by more than the
+            specified tolerance.
         """
         if msg_a is None or msg_b is None:
             return False
