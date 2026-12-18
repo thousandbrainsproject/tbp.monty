@@ -304,16 +304,17 @@ class DepthSalience:
         Raises:
             ValueError: If operating limits reject the image size.
         """
-        error = self._operating_limits.validate(
+        match self._operating_limits.validate(
             min(image.shape),
             self._center_sigma,
             self._surround_sigma,
-        )
-        if error is not None:
-            if ctx.suppress_runtime_errors:
-                logger.warning(str(error))
-            else:
-                raise ValueError(str(error))
+        ):
+            case Err(reason):
+                if not ctx.suppress_runtime_errors:
+                    raise ValueError(reason)
+                logger.warning(reason)
+            case Ok(_):
+                pass
 
         image = -np.log(image).astype(np.float32)
         image = np.nan_to_num(image, posinf=0.0)
