@@ -445,7 +445,7 @@ def location_mean(
     """Compute the mean location across messages.
 
     Args:
-        messages: collection of maybe located messages.
+        messages: collection of messages that might have locations.
 
     Returns:
         The mean of the messages' locations, or None if locations is empty.
