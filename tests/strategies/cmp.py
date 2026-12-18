@@ -161,17 +161,17 @@ def goal(
     pass_message_strategy: st.SearchStrategy[bool] | None = None,
     sender_strategy: st.SearchStrategy[tuple[str, Literal["GSG", "SM"]]] | None = None,
     process_features_in_lm_strategy: st.SearchStrategy[bool] | None = None,
-    goal_tolerances_strategy: st.SearchStrategy[dict[str, Any] | None] | None = None,
+    location_tolerance_strategy: st.SearchStrategy[float | None] | None = None,
     info_strategy: st.SearchStrategy[dict[str, Any] | None] | None = None,
 ) -> Goal:
     if location_strategy is None:
-        location_strategy = st.just(None)
+        location_strategy = st.none()
 
     if morphological_features_strategy is None:
-        morphological_features_strategy = st.just(None)
+        morphological_features_strategy = st.none()
 
     if non_morphological_features_strategy is None:
-        non_morphological_features_strategy = st.just(None)
+        non_morphological_features_strategy = st.none()
 
     if confidence_strategy is None:
         confidence_strategy = st.floats(min_value=0.0, max_value=1.0, allow_nan=False)
@@ -188,11 +188,11 @@ def goal(
     if process_features_in_lm_strategy is None:
         process_features_in_lm_strategy = st.booleans()
 
-    if goal_tolerances_strategy is None:
-        goal_tolerances_strategy = st.just(None)
+    if location_tolerance_strategy is None:
+        location_tolerance_strategy = st.none()
 
     if info_strategy is None:
-        info_strategy = st.just(None)
+        info_strategy = st.none()
 
     sender = draw(sender_strategy)
     return Goal(
@@ -204,7 +204,7 @@ def goal(
         sender_id=sender[0],
         sender_type=sender[1],
         process_features_in_lm=draw(process_features_in_lm_strategy),
-        goal_tolerances=draw(goal_tolerances_strategy),
+        location_tolerance=draw(location_tolerance_strategy),
         info=draw(info_strategy),
     )
 
@@ -221,7 +221,7 @@ def goals(
     pass_message_strategy: st.SearchStrategy[bool] | None = None,
     sender_strategy: st.SearchStrategy[tuple[str, Literal["GSG", "SM"]]] | None = None,
     process_features_in_lm_strategy: st.SearchStrategy[bool] | None = None,
-    goal_tolerances_strategy: st.SearchStrategy[dict[str, Any] | None] | None = None,
+    location_tolerance_strategy: st.SearchStrategy[float | None] | None = None,
     info_strategy: st.SearchStrategy[dict[str, Any] | None] | None = None,
     min_goals: int = 0,
 ) -> list[Goal]:
@@ -235,7 +235,7 @@ def goals(
                 pass_message_strategy=pass_message_strategy,
                 sender_strategy=sender_strategy,
                 process_features_in_lm_strategy=process_features_in_lm_strategy,
-                goal_tolerances_strategy=goal_tolerances_strategy,
+                location_tolerance_strategy=location_tolerance_strategy,
                 info_strategy=info_strategy,
             ),
             min_size=min_goals,

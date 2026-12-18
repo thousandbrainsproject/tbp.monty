@@ -7,8 +7,7 @@ learning_module_0:
   x_percent_threshold: 20
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-    goal_tolerances:
-      location: 0.015
+    location_tolerance: 0.015
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
     max_nneighbors: 10
@@ -26,8 +25,7 @@ learning_module_1:
   x_percent_threshold: 20
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-    goal_tolerances:
-      location: 0.015
+    location_tolerance: 0.015
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
     max_nneighbors: 10
@@ -45,8 +43,7 @@ learning_module_2:
   x_percent_threshold: 20
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-    goal_tolerances:
-      location: 0.015
+    location_tolerance: 0.015
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
     max_nneighbors: 10
@@ -64,8 +61,7 @@ learning_module_3:
   x_percent_threshold: 20
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-    goal_tolerances:
-      location: 0.015
+    location_tolerance: 0.015
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
     max_nneighbors: 10
@@ -83,8 +79,7 @@ learning_module_4:
   x_percent_threshold: 20
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
-    goal_tolerances:
-      location: 0.015
+    location_tolerance: 0.015
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
     max_nneighbors: 10

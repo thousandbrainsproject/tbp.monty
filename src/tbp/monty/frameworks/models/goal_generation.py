@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from tbp.monty.cmp import Goal, Message
+from tbp.monty.cmp import Goal, HasOptionalLocation, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     GoalGenerator,
@@ -62,28 +62,26 @@ class GraphGoalGenerator(GoalGenerator):
     Note that all Goals conform to the Cortical Messaging Protocol (CMP).
     """
 
-    def __init__(self, goal_tolerances: dict[str, Any] | None = None) -> None:
+    def __init__(self, location_tolerance: float | None = None) -> None:
         """Initialize the GSG.
 
         Note: the GSG is not fully initialized until the `parent_lm` is set by the owner
         of the GSG. This step is separated out to allow for dependency injection.
 
         Args:
-            goal_tolerances: The tolerances for each attribute of the Goal that can be
-                used by the GSG when determining whether a Goal is achieved. These are
-                not necessarily the same as an LM's tolerances used for matching, as
+            location_tolerance: The tolerance for the location attribute of the Goal that can be
+                used by the GSG when determining whether a Goal is achieved. This is
+                not necessarily the same as an LM's tolerance used for matching, as
                 here we are evaluating whether a Goal is achieved.
             **kwargs: Additional keyword arguments. Unused.
         """
         # Do not access directly, use the property defined below.
         self._parent_lm: GraphLM | None = None
 
-        if goal_tolerances is None:
-            self.goal_tolerances = dict(
-                location=0.015,  # distance in meters
-            )
+        if location_tolerance is None:
+            self.location_tolerance = 0.015  # distance in meters
         else:
-            self.goal_tolerances = goal_tolerances
+            self.location_tolerance = location_tolerance
 
     # =============== Public Interface Functions ===============
 
@@ -201,75 +199,31 @@ class GraphGoalGenerator(GoalGenerator):
         """
         return self._generate_none_goal()
 
-    def _check_messages_different(
+    def _check_messages_have_distinct_locations(
         self,
-        msg_a,
-        msg_b,
-        diff_tolerances,
+        msg_a: HasOptionalLocation | None,
+        msg_b: HasOptionalLocation | None,
+        location_tolerance: float,
     ) -> bool:
-        """Check whether two messages are different.
-
-        Messages need to be different only by one feature/dimension to be considered
-        different.
-
-        When checking whether the messages are different, a dictionary of tolerances
-        must be passed; in the GSG-class, this is typically the GSG's own default
-        goal-tolerances that are used, but specific tolerances can also be passed
-        along with a Goal itself (i.e. achieve this Goal within these tolerance bounds).
+        """Check whether two messages have locations apart from each other.
 
         Note:
             If a message is undefined (None), we define a difference as unmeaningful and
-            therefore return False. Similarly, for any feature of a message (or
-            dimension of a feature) that is undefined (None or NaN), we do not return
-            any difference along that dimension.
-
-        TODO M consider making this a utility function, as might be useful in e.g. the
-        LM itself as well. However, the significant presence of None/NaN values in
-        Goals may mean we want to take a different approach.
+            therefore return False.
 
         Returns:
-            Whether the states are different.
+            Whether the messages have locations that are apart by more than the specified
+            tolerance.
         """
         if msg_a is None or msg_b is None:
             return False
 
-        states_different = False
-        for tolerance_key, tolerance_val in diff_tolerances.items():
-            # TODO M implement feature comparisons for other Message features (e.g.
-            # confidence)
-            # TODO M consider using the LM's lm.tolerances for the default values of
-            # diff_tolerances
+        if msg_a.location is not None and msg_b.location is not None:
+            distance = np.linalg.norm(msg_a.location - msg_b.location)
+            if distance > location_tolerance:
+                return True
 
-            if (
-                tolerance_key == "location"
-                and msg_a.location is not None
-                and msg_b.location is not None
-            ):
-                distance = np.linalg.norm(msg_a.location - msg_b.location)
-
-            elif (
-                tolerance_key == "pose_vectors"
-                and msg_a.morphological_features is not None
-                and msg_b.morphological_features is not None
-            ):
-                raise NotImplementedError(
-                    "TODO M implement pose-vector comparisons that handle "
-                    "symmetry of objects"
-                )
-                # TODO M consider using an angular distance instead of Euclidean
-                # when we actually begin making use of this feature; try to ensure
-                # this handles symmetry conditions e.g. flipped principal curvature
-                # directions.
-                distance = self._euc_dist_ignoring_nan(
-                    msg_a.morphological_features["pose_vectors"],
-                    msg_b.morphological_features["pose_vectors"],
-                )
-
-            states_different = distance > tolerance_val
-            if states_different:
-                return states_different
-
-        return states_different
+        return False
 
     def _check_driving_goal_achieved(self) -> bool:
         """Check if parent LM's output percept is close enough to driving Goal.
@@ -279,13 +233,13 @@ class GraphGoalGenerator(GoalGenerator):
         Returns:
             Whether the parent LM's output percept is close enough to the driving Goal.
         """
-        if self.driving_goal.goal_tolerances is None:
+        if self.driving_goal.location_tolerance is None:
             # When not specified by the incoming driving Goal, use the GSG's own
-            # default matching tolerances
-            diff_tolerances = self.goal_tolerances
+            # default location tolerance
+            location_tolerance = self.location_tolerance
 
-        return self._check_messages_different(
-            self.parent_lm.get_output(), self.driving_goal, diff_tolerances
+        return self._check_messages_have_distinct_locations(
+            self.parent_lm.get_output(), self.driving_goal, location_tolerance
         )
 
     def _check_output_goal_achieved(self, observations) -> bool:
@@ -358,10 +312,10 @@ class GraphGoalGenerator(GoalGenerator):
         # case _check_states_different will return False, and we return goal_achieved as
         # False, as we cannot meaningfully evaluate whether this occurred
 
-        return self._check_messages_different(
+        return self._check_messages_have_distinct_locations(
             current_sensory_input,
             previous_sensory_input,
-            diff_tolerances=self.goal_tolerances,
+            location_tolerance=self.location_tolerance,
         )
 
     def _check_need_new_output_goal(
@@ -466,7 +420,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
 
     def __init__(
         self,
-        goal_tolerances: dict[str, Any] | None = None,
+        location_tolerance: float | None = None,
         elapsed_steps_factor: int = 10,
         min_post_goal_success_steps: float = np.inf,
         x_percent_scale_factor: float = 0.75,
@@ -475,7 +429,9 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
         """Initialize the Evidence GSG.
 
         Args:
-            goal_tolerances: ?
+            location_tolerance: Tolerance for considering two locations as distinct; if
+                the distance between two locations is less than this value, they are
+                considered the same.
             elapsed_steps_factor: Factor that considers the number of elapsed
                 steps as a possible condition for initiating a hypothesis-testing Goal;
                 should be set to an integer reflecting a number of steps. In general,
@@ -507,7 +463,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
             wait_growth_multiplier: Multiplier used to increase the `wait_factor`, which
                 in turn controls how long to wait before the next jump attempt.
         """
-        super().__init__(goal_tolerances)
+        super().__init__(location_tolerance)
 
         self.elapsed_steps_factor = elapsed_steps_factor
         self.min_post_goal_success_steps = min_post_goal_success_steps
@@ -775,7 +731,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
             sender_id=self.parent_lm.learning_module_id,
             sender_type="GSG",
             process_features_in_lm=True,
-            goal_tolerances=None,
+            location_tolerance=None,
             info=info,
         )
 

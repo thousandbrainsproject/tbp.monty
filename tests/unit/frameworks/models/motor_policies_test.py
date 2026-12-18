@@ -275,7 +275,7 @@ class JumpToObserveGoalTest(ParametrizedTestCase):
             sender_id="test",
             sender_type="SM",
             process_features_in_lm=True,
-            goal_tolerances=None,
+            location_tolerance=None,
             info=None,
         )
 
