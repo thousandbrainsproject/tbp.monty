@@ -344,35 +344,6 @@ class GraphGoalGenerator(GoalGenerator):
         """
         return True
 
-    def _euc_dist_ignoring_nan(self, a, b):
-        """Euclidean distance between two arrays, ignoring NaN values.
-
-        Take the Euclidean distance between two arrays, but only measuring the
-        distance where both arrays have non-NaN values.
-
-        Args:
-            a: First array
-            b: Second array
-
-        Returns:
-            Euclidean distance between the two arrays, ignoring NaN values; if all
-            values are NaN, return 0
-
-        TODO M consider making a general utility function
-        """
-        assert a.shape == b.shape, "Arrays must be of the same shape"
-
-        mask = ~np.isnan(a) & ~np.isnan(b)
-
-        # If the mask is empty, return 0 (i.e. there is no meaningful distance
-        # between the two vectors)
-        if len(mask) == 0:
-            return 0
-
-        return np.linalg.norm(a[mask] - b[mask])
-
-    # ------------------ Getters, Setters & Logging ---------------------
-
     def _set_output_goal(self, new_goal):
         """Set the output Goal of the GSG."""
         self.output_goal = new_goal
