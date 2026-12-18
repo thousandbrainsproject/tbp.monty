@@ -3,14 +3,14 @@
 defaults:
   - /monty: graph
   - /monty/motor_system: naive_scan_5
-  - /monty/learning_module: displacement_5lm
+  - /monty/learning_module: no_matching_displacement_5lm
   - /monty/sensor_module: 5sm_camera
-  - /monty/connectivity: 5lm_5sm
+  - /monty/connectivity: 5lm_5sm_no_votes
   - /environment: mujoco_ycb_dist_agent_sensors5
   - /env_interface: train_distinctobj_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
   - /env_interface/transform: depthto3d_sensor6
-  - /termination: any1_any_mfgm_t3e3exp500_naivescan_fixed5_tot6000
+  - /termination: max500_naivescan5_tot6000
   - /logging: silent_info_train
 
 experiment:

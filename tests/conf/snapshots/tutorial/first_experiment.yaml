@@ -21,7 +21,7 @@ experiment:
               rotation_degrees: 5.0
       learning_modules:
         learning_module_0:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
       sensor_modules:
@@ -113,15 +113,13 @@ experiment:
         max_orientation_attempts: 3
     train_env_interface_class: ${monty.class:tbp.monty.experiment.environment.OneObjectPerEpisodeInterface}
     recognition_strategy:
-      _target_: tbp.monty.experiment.recognition_strategy.MinEvalMaxTotalSteps
-      min_eval_steps: 0
-      max_total_steps: 5
-      wrapped:
-        _target_: tbp.monty.experiment.recognition_strategy.StepLimit
-        min_train_steps: 0
-        num_exploring_steps: 3
-        max_train_steps: 1
-        max_eval_steps: 1
+      _target_: tbp.monty.experiment.recognition_strategy.Any
+      strategies:
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+        max_train_steps: 3
+        max_eval_steps: 3
+      - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
+        max_total_steps: 5
     logging:
       python_log_level: WARNING
       python_log_to_file: true

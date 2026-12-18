@@ -1,7 +1,7 @@
 # @package experiment.config.monty_config.learning_modules
 
 learning_module_0:
-  _target_: tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM
+  _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingEvidenceGraphLM
   max_match_distance: 0.001
   tolerances:
     patch:

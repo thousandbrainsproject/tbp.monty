@@ -27,7 +27,7 @@ experiment:
         _target_: tbp.monty.frameworks.models.motor_system.MotorSystem
       learning_modules:
         learning_module_0:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 10
           match_attribute: displacement
           tolerance: ${np.array:[0.0001, 0.0001, 0.0001]}
@@ -145,18 +145,9 @@ experiment:
     recognition_strategy:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
-      - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
-        match_criterion:
-          _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-          count: 1
-        min_train_steps: 3
-        min_eval_steps: 3
-        num_exploratory_steps: 1000
-      - _target_: tbp.monty.experiment.recognition_strategy.StepLimit
-        min_train_steps: 3
-        num_exploring_steps: 1000
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
         max_train_steps: 1000
-        max_eval_steps: 500
+        max_eval_steps: 1000
       - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
         max_total_steps: 6000
     logging:

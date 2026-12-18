@@ -22,23 +22,23 @@ experiment:
         _target_: tbp.monty.frameworks.models.motor_system.MotorSystem
       learning_modules:
         learning_module_0:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
         learning_module_1:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
         learning_module_2:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
         learning_module_3:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
         learning_module_4:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
       sensor_modules:
@@ -136,27 +136,7 @@ experiment:
       - - 3
       - - 4
       lm_to_lm_matrix: null
-      lm_to_lm_vote_matrix:
-      - - 1
-        - 2
-        - 3
-        - 4
-      - - 0
-        - 2
-        - 3
-        - 4
-      - - 0
-        - 1
-        - 3
-        - 4
-      - - 0
-        - 1
-        - 2
-        - 4
-      - - 0
-        - 1
-        - 2
-        - 3
+      lm_to_lm_vote_matrix: null
     environment:
       env_init_args:
         data_path: ${path.expanduser:${oc.env:MONTY_DATA}/mujoco/objects/ycb}
@@ -292,13 +272,9 @@ experiment:
     recognition_strategy:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
-      - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
-        match_criterion:
-          _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-          count: 1
-        min_train_steps: 3
-        min_eval_steps: 3
-        num_exploratory_steps: 500
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+        max_train_steps: 500
+        max_eval_steps: 500
       - _target_: tbp.monty.experiment.recognition_strategy.NaiveScan
         fixed_amount: 5
       - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps

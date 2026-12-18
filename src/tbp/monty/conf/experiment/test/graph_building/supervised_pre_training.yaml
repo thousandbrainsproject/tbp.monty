@@ -3,13 +3,13 @@
 defaults:
   - /monty: graph
   - /monty/motor_system: informed_random_walk_5
-  - /monty/learning_module: displacement_1lm
+  - /monty/learning_module: no_matching_displacement_1lm
   - /monty/sensor_module: camera_dist_raw0
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_dist_agent
   - /env_interface: test_train_2obj_predefined_r2
   - /env_interface/transform: depthto3d_sensor2_semantic0
-  - /termination: any1_any_mfgm_t3e3exp10_steplimit_mint3ec_exp10_maxt10e10tot6000
+  - /termination: test_max10_tot6000
   - /logging: silent_warning_monty_runs
 
 experiment:

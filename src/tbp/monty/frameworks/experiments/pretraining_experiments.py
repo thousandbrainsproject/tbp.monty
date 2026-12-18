@@ -13,7 +13,6 @@ from pathlib import Path
 
 from omegaconf import DictConfig, OmegaConf
 
-from tbp.monty.experiment.lm_memory import LMMemory
 from tbp.monty.frameworks.environments.positioning_procedures import ObjectNotVisible
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.experiments.monty_experiment import (
@@ -72,12 +71,6 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
             return PreEpisodeResult(proceed=False)
 
         self.model.fixme_set_ground_truth(self.env_interface.primary_target)
-
-        # Save compute if we are providing labels to all models, so don't need to
-        # perform matching parts of LM updates (default is matching_step)
-        lm_memories = self._lm_memory.values()
-        if all(lm_memory is LMMemory.SUPERVISED for lm_memory in lm_memories):
-            self.model.switch_to_exploratory_step()
 
         return result
 

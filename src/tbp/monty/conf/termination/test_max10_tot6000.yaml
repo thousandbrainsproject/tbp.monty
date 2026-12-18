@@ -1,0 +1,10 @@
+# @package experiment.config
+
+recognition_strategy:
+  _target_: tbp.monty.experiment.recognition_strategy.Any
+  strategies:
+    - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+      max_train_steps: 10
+      max_eval_steps: 10
+    - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
+      max_total_steps: 6000
