@@ -247,8 +247,10 @@ class ColorChannelSalience:
         ):
             case Err(reason):
                 if not ctx.suppress_runtime_errors:
-                    raise ValueError(str(reason))
-                logger.warning(str(reason))
+                    raise ValueError(reason)
+                logger.warning(reason)
+            case Ok(_):
+                pass
 
         center, surround = center_surround_pyramids(
             image,
