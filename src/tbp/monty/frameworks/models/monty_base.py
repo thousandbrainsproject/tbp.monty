@@ -252,7 +252,9 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> Sequence[Action]:
-        """Perform a Monty step.
+        """Perform a full Monty step, as opposed to a motor-only step.
+
+        TODO: remove motor only steps.
 
         Args:
             ctx: The runtime context.
