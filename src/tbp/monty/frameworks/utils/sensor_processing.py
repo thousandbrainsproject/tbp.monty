@@ -411,7 +411,8 @@ def _is_degenerate_patch(eigenvalues: npt.NDArray[np.float64]) -> bool:
     smallest, middle, largest = eigenvalues
     if largest <= 0:
         return True
-    return bool((middle - smallest) <= MIN_RELATIVE_EIGENVALUE_GAP * largest)
+    relative_gap = (middle - smallest) / largest
+    return bool(relative_gap <= MIN_RELATIVE_EIGENVALUE_GAP)
 
 
 def surface_normal_total_least_squares(
