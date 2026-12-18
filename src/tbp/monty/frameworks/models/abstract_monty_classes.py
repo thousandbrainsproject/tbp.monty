@@ -129,7 +129,7 @@ class RuntimeMonty(Protocol):
         """
         ...
 
-    def learning_modules_message(self, ctx: RuntimeContext) -> None:
+    def learning_modules_send(self, ctx: RuntimeContext) -> None:
         """Learning modules send out messages.
 
         Args:

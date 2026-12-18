@@ -992,7 +992,7 @@ class GraphLearningTest(BaseGraphTest):
                         monty.learning_modules_receive(
                             ctx, include_sm_percepts=is_first_step
                         )
-                        monty.learning_modules_message(ctx)
+                        monty.learning_modules_send(ctx)
                         monty.learning_modules_vote()
                     exp._recognition_ctx.step += 1
                     step_type = StepType(exp.model.step_type)

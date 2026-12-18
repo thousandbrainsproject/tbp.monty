@@ -284,7 +284,7 @@ class MontyBase(Monty):
         for step in range(self._recurrent_steps):
             is_first_step = step == 0
             self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)
-            self.learning_modules_message(ctx)
+            self.learning_modules_send(ctx)
             self.learning_modules_vote()
         self.attention_filter_goals()
         return self.step_motor_system(ctx, observations, proprioceptive_state)
@@ -459,7 +459,7 @@ class MontyBase(Monty):
         ):
             lm.receive_votes([votes_per_lm[i] for i in sender_idxs])
 
-    def learning_modules_message(self, ctx: RuntimeContext) -> None:
+    def learning_modules_send(self, ctx: RuntimeContext) -> None:
         self._lm_contexts.clear()
         self._lm_percepts.clear()
         self._lm_votes.clear()
