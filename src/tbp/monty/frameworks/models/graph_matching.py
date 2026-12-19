@@ -42,6 +42,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
 from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
 from tbp.monty.memento import Memento
 from tbp.monty.runtime import is_location_only_step
+from tbp.monty.telemetry.learning_modules.models.recognition import LMRecognitionState
 from tbp.monty.telemetry.schemas import TelemetryEvent
 
 __all__ = ["GraphLM", "GraphMemory", "MontyForGraphMatching"]
@@ -758,6 +759,10 @@ class GraphLM(LearningModule):
             self.buffer.set_individual_ts(self.detected_object, self.detected_pose)
         else:
             self.buffer.set_individual_ts(None, None)
+
+        # TODO: "info" level might be too low; always discarded if telemetry level is
+        #  default value (`WARNING`). Re-assess upon graph_matching_loggers replacement.
+        telemeter.info(LMRecognitionState.make_event(self))
 
     def collect_stats_to_save(self):
         """Get all stats that this LM should store in the buffer for logging.
