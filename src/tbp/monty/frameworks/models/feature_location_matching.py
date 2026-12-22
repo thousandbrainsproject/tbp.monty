@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
 from typing import Any
 
 import numpy as np
@@ -33,7 +32,6 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     rotate_pose_vectors,
 )
 from tbp.monty.geometry import Rotation, SurfacePoseVectors
-from tbp.monty.runtime import is_location_only_step
 
 __all__ = ["FeatureGraphLM", "FeatureGraphMemory"]
 
