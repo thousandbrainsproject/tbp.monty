@@ -409,7 +409,7 @@ class GraphLM(LearningModule):
     def _match(
         self,
         ctx: RuntimeContext,
-        percepts: Sequence[Message],
+        percepts: Collection[Message],
         *,
         first_movement_detected: bool,
     ) -> None:
