@@ -167,8 +167,7 @@ class FeatureGraphLM(GraphLM):
         if len(self.get_possible_matches()) == 0:
             self.set_individual_ts(terminal_state="no_match")
 
-        if self.gsg is not None:
-            self.gsg.step(ctx, feature_percepts)
+        self.gsg.step(ctx, feature_percepts)
 
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
@@ -187,7 +186,7 @@ class FeatureGraphLM(GraphLM):
         # TODO: Fix voting, currently there is no common voting message format
         votes = self.send_out_vote()
 
-        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+        if self.buffer.get_last_obs_processed():
             goals = self.gsg.output_goals()
         else:
             goals = []

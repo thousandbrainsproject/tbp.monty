@@ -416,8 +416,7 @@ class GraphLM(LearningModule):
         if len(self.get_possible_matches()) == 0:
             self.set_individual_ts(terminal_state="no_match")
 
-        if self.gsg is not None:
-            self.gsg.step(ctx, feature_percepts)
+        self.gsg.step(ctx, feature_percepts)
 
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
@@ -441,7 +440,7 @@ class GraphLM(LearningModule):
             f"PM: {possible_matches} out of all: {all_objects} -> vote: {votes}"
         )
 
-        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+        if self.buffer.get_last_obs_processed():
             goals = self.gsg.output_goals()
         else:
             goals = []
