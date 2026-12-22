@@ -205,6 +205,143 @@ class DefaultAttentionSystemTest(unittest.TestCase):
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
+    def test_filter_sm_percepts_voxelizes_attention_regions(
+        self,
+        mock_voxelize_attention_regions: MagicMock,
+        regions: list[AttentionRegion],
+    ) -> None:
+        system = DefaultAttentionSystem(merge=MagicMock())
+
+        system.filter_sm_percepts(MagicMock(), regions)
+
+        mock_voxelize_attention_regions.assert_called_once_with(regions)
+
+    @given(regions=attention_regions())
+    @patch(
+        "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
+    )
+    def test_filter_sm_percepts_updates_telemetry_with_proposed_grid(
+        self,
+        mock_voxelize_attention_regions: MagicMock,
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_telemetry = MagicMock()
+        system = DefaultAttentionSystem(merge=MagicMock(), telemetry=mock_telemetry)
+
+        system.filter_sm_percepts(MagicMock(), regions)
+
+        mock_telemetry.proposed_grid.assert_called_once_with(
+            mock_voxelize_attention_regions.return_value
+        )
+
+    @given(regions=attention_regions())
+    def test_filter_sm_percepts_decays_current_grid(
+        self,
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_decay = MagicMock()
+        system = DefaultAttentionSystem(decay=mock_decay)
+        current_grid = system._grid
+
+        system.filter_sm_percepts(MagicMock(), regions)
+
+        mock_decay.assert_called_once_with(current_grid)
+
+    @given(regions=attention_regions())
+    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
+    def test_filter_sm_percepts_expires_current_grid(
+        self, mock_expire: MagicMock, regions: list[AttentionRegion]
+    ) -> None:
+        mock_merge = MagicMock()
+        system = DefaultAttentionSystem(merge=mock_merge)
+        current_grid = system._grid
+
+        system.filter_sm_percepts(MagicMock(), regions)
+
+        mock_expire.assert_called_once_with(current_grid)
+        mock_merge.assert_called_once_with(mock_expire.return_value, ANY)
+
+    @given(regions=attention_regions())
+    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
+    @patch(
+        "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
+    )
+    def test_filter_sm_percepts_merges_current_grid_with_proposed_grid(
+        self,
+        mock_voxelize_attention_regions: MagicMock,
+        mock_expire: MagicMock,
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_merge = MagicMock()
+        system = DefaultAttentionSystem(merge=mock_merge)
+        mock_voxelize_attention_regions.return_value = sentinel.proposed_grid
+        mock_expire.return_value = sentinel.current_grid
+
+        system.filter_sm_percepts(MagicMock(), regions)
+
+        mock_merge.assert_called_once_with(
+            sentinel.current_grid, sentinel.proposed_grid
+        )
+        self.assertEqual(system._grid, mock_merge.return_value)
+
+    def test_filter_sm_percepts_updates_telemetry_with_merged_grid(self) -> None:
+        mock_merge = MagicMock()
+        mock_telemetry = MagicMock()
+        system = DefaultAttentionSystem(merge=mock_merge, telemetry=mock_telemetry)
+
+        system.filter_sm_percepts(MagicMock(), MagicMock())
+
+        mock_telemetry.grid.assert_called_once_with(mock_merge.return_value)
+
+    @given(sm_percepts=sm_percepts(), regions=attention_regions())
+    def test_filter_sm_percepts_returns_percepts_passed_through_the_percept_filter(
+        self,
+        sm_percepts: dict[str, Message],
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_merge = MagicMock()
+        mock_merge.return_value = sentinel.grid
+        mock_percept_filter = MagicMock()
+        system = DefaultAttentionSystem(
+            merge=mock_merge, percept_filter=mock_percept_filter
+        )
+        sm_percept_calls = []
+        for sm_id, sm_percepts_ in sm_percepts.items():
+            sm_percept_calls.append((sm_id, sm_percepts_))
+
+        filtered_percepts = system.filter_sm_percepts(sm_percepts, regions)
+
+        for sm_id, sm_percepts_ in sm_percept_calls:
+            mock_percept_filter.assert_any_call(sentinel.grid, [sm_percepts_])
+            self.assertIs(filtered_percepts[sm_id], mock_percept_filter.return_value[0])
+
+    @given(sm_percepts=sm_percepts(), regions=attention_regions())
+    def test_filter_sm_percepts_deletes_percepts_filtered_through_the_percept_filter(
+        self,
+        sm_percepts: dict[str, Message],
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_merge = MagicMock()
+        mock_merge.return_value = sentinel.grid
+        mock_percept_filter = MagicMock()
+        mock_percept_filter.return_value = []
+        system = DefaultAttentionSystem(
+            merge=mock_merge, percept_filter=mock_percept_filter
+        )
+        sm_percept_calls = []
+        for sm_id, sm_percepts_ in sm_percepts.items():
+            sm_percept_calls.append((sm_id, sm_percepts_))
+
+        filtered_percepts = system.filter_sm_percepts(sm_percepts, regions)
+
+        for sm_id, sm_percepts_ in sm_percept_calls:
+            mock_percept_filter.assert_any_call(sentinel.grid, [sm_percepts_])
+            self.assertNotIn(sm_id, filtered_percepts)
+
+    @given(regions=attention_regions())
+    @patch(
+        "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
+    )
     def test_filter_goals_voxelizes_attention_regions(
         self,
         mock_voxelize_attention_regions: MagicMock,
@@ -235,53 +372,46 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         )
 
     @given(regions=attention_regions())
-    def test_filter_goals_decays_current_grid(
+    def test_filter_goals_does_not_decay_grid(
         self,
         regions: list[AttentionRegion],
     ) -> None:
         mock_decay = MagicMock()
         system = DefaultAttentionSystem(decay=mock_decay)
-        current_grid = system._grid
 
         system.filter_goals(MagicMock(), MagicMock(), regions)
 
-        mock_decay.assert_called_once_with(current_grid)
+        mock_decay.assert_not_called()
 
     @given(regions=attention_regions())
     @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
-    def test_filter_goals_expires_current_grid(
+    def test_filter_goals_does_not_expire_grid(
         self, mock_expire: MagicMock, regions: list[AttentionRegion]
     ) -> None:
         mock_merge = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge)
-        current_grid = system._grid
 
         system.filter_goals(MagicMock(), MagicMock(), regions)
 
-        mock_expire.assert_called_once_with(current_grid)
-        mock_merge.assert_called_once_with(mock_expire.return_value, ANY)
+        mock_expire.assert_not_called()
 
     @given(regions=attention_regions())
-    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
     def test_filter_goals_merges_current_grid_with_proposed_grid(
         self,
         mock_voxelize_attention_regions: MagicMock,
-        mock_expire: MagicMock,
         regions: list[AttentionRegion],
     ) -> None:
         mock_merge = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge)
+        current_grid = system._grid
         mock_voxelize_attention_regions.return_value = sentinel.proposed_grid
-        mock_expire.return_value = sentinel.current_grid
 
         system.filter_goals(MagicMock(), MagicMock(), regions)
 
-        mock_merge.assert_called_once_with(
-            sentinel.current_grid, sentinel.proposed_grid
-        )
+        mock_merge.assert_called_once_with(current_grid, sentinel.proposed_grid)
         self.assertEqual(system._grid, mock_merge.return_value)
 
     def test_filter_goals_updates_telemetry_with_merged_grid(self) -> None:
@@ -294,7 +424,7 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         mock_telemetry.grid.assert_called_once_with(mock_merge.return_value)
 
     @given(lm_goals=lm_goals(), sm_goals=sm_goals(), regions=attention_regions())
-    def test_filter_goals_returns_goals_filtered_through_the_goal_filter(
+    def test_filter_goals_returns_goals_passed_through_the_goal_filter(
         self,
         lm_goals: dict[str, Collection[Goal]],
         sm_goals: dict[str, Collection[Goal]],
@@ -319,6 +449,34 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         for sm_id, sm_goals_ in sm_goal_calls:
             mock_goal_filter.assert_any_call(sentinel.grid, sm_goals_)
             self.assertIs(filtered_goals.sm_goals[sm_id], mock_goal_filter.return_value)
+
+    @given(lm_goals=lm_goals(), sm_goals=sm_goals(), regions=attention_regions())
+    def test_filter_goals_deletes_goals_filtered_through_the_goal_filter(
+        self,
+        lm_goals: dict[str, Collection[Goal]],
+        sm_goals: dict[str, Collection[Goal]],
+        regions: list[AttentionRegion],
+    ) -> None:
+        mock_merge = MagicMock()
+        mock_merge.return_value = sentinel.grid
+        mock_goal_filter = MagicMock()
+        mock_goal_filter.return_value = []
+        system = DefaultAttentionSystem(merge=mock_merge, goal_filter=mock_goal_filter)
+        lm_goal_calls = []
+        for lm_id, lm_goals_ in lm_goals.items():
+            lm_goal_calls.append((lm_id, lm_goals_))
+        sm_goal_calls = []
+        for sm_id, sm_goals_ in sm_goals.items():
+            sm_goal_calls.append((sm_id, sm_goals_))
+
+        filtered_goals = system.filter_goals(sm_goals, lm_goals, regions)
+
+        for lm_id, lm_goals_ in lm_goal_calls:
+            mock_goal_filter.assert_any_call(sentinel.grid, lm_goals_)
+            self.assertNotIn(lm_id, filtered_goals.lm_goals)
+        for sm_id, sm_goals_ in sm_goal_calls:
+            mock_goal_filter.assert_any_call(sentinel.grid, sm_goals_)
+            self.assertNotIn(sm_id, filtered_goals.sm_goals)
 
     @given(grid=strategies.default_voxel_grid())
     def test_reset_sets_grid_to_empty(self, grid: VoxelGrid) -> None:
