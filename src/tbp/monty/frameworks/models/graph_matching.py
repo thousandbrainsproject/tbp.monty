@@ -402,6 +402,25 @@ class GraphLM(LearningModule):
             self.add_lm_processing_to_buffer_stats(lm_processed=True)
             return
 
+        self._match(ctx, percepts, first_movement_detected=first_movement_detected)
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def _match(
+        self,
+        ctx: RuntimeContext,
+        percepts: Sequence[Message],
+        *,
+        first_movement_detected: bool,
+    ) -> None:
+        """Perform matching based on the current percepts and movement status.
+
+        Args:
+            ctx (RuntimeContext): The runtime context for the current step.
+            percepts (Sequence[Message]): The percepts to consider for matching.
+            first_movement_detected (bool): Whether the agent has moved since the last
+                reset.
+        """
         if first_movement_detected:
             logger.debug("performing matching step.")
         else:
@@ -424,8 +443,6 @@ class GraphLM(LearningModule):
 
         # TODO: Fix voting, currently there is no common voting message format
         #       This is where voting handling would go.
-
-        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
     def send(
         self,
