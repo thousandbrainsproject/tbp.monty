@@ -416,10 +416,9 @@ class GraphLM(LearningModule):
         """Perform matching based on the current percepts and movement status.
 
         Args:
-            ctx (RuntimeContext): The runtime context for the current step.
-            percepts (Sequence[Message]): The percepts to consider for matching.
-            first_movement_detected (bool): Whether the agent has moved since the last
-                reset.
+            ctx: The runtime context for the current step.
+            percepts: The percepts to consider for matching.
+            first_movement_detected: Whether the agent has moved since the last reset.
         """
         if first_movement_detected:
             logger.debug("performing matching step.")
