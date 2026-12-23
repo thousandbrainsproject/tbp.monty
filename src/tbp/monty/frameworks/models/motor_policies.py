@@ -1855,9 +1855,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
                 percept.location,
             )
             if "pose_vectors" in percept.morphological_features:
-                self.tangent_norms.append(
-                    percept.morphological_features["pose_vectors"].surface_normal
-                )
+                self.tangent_norms.append(percept.surface_normal())
             else:
                 self.tangent_norms.append(None)
 

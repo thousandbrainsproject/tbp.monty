@@ -26,7 +26,7 @@ from tbp.monty.frameworks.utils.edge_detection import (
     DEFAULT_SURFACE_POSE_VECTORS_2D,
     EdgeFeatures,
 )
-from tbp.monty.geometry import SurfacePoseVectors
+from tbp.monty.geometry import SurfaceNormal, SurfacePoseVectors
 from tbp.monty.math import DEFAULT_TOLERANCE
 from tbp.monty.observations import SensorObservation
 from tests.unit.frameworks.utils.edge_detection_test import (
@@ -236,9 +236,8 @@ class TwoDSensorModuleInitTest(unittest.TestCase):
         assert isinstance(msg.pass_message, bool)
 
         assert msg.location.shape == (3,)
-        assert isinstance(
-            msg.morphological_features["pose_vectors"], SurfacePoseVectors
-        )
+        # The fake patch has no valid principal curvatures.
+        assert isinstance(msg.morphological_features["pose_vectors"], SurfaceNormal)
         assert isinstance(msg.morphological_features["pose_fully_defined"], bool)
 
 

@@ -11,3 +11,5 @@ learning_module_0:
       pose_vectors: ${np.array:[20, 20, 20]}
       principal_curvatures_log: ${np.ones:2}
   max_match_distance: 0.001
+  hypotheses_updater_args:
+    initial_possible_poses: uniform

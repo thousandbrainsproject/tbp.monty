@@ -22,6 +22,7 @@ from tbp.monty.frameworks.utils.sensor_processing import (
     arc_from_projection,
     directional_curvature,
     point_pair_features,
+    principal_curvatures,
     surface_normal_total_least_squares,
 )
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
@@ -31,6 +32,11 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
 from tbp.monty.geometry import Rotation
 from tbp.monty.math import DEFAULT_TOLERANCE
 from tests.strategies.geometry import rotation
+from tests.strategies.sensor_patches import (
+    CurvedPatch,
+    curved_patch,
+    keep_on_object,
+)
 from tests.unit.frameworks.utils.spatial_arithmetics_test import (
     nonzero_orthogonal_vectors,
 )
@@ -286,16 +292,6 @@ def flat_patch(draw: st.DrawFn) -> Patch:
     )
 
 
-def keep_on_object(
-    patch: npt.NDArray[np.float64], pixel_indices: list[int]
-) -> npt.NDArray[np.float64]:
-    """Return a copy of the patch where only the given pixels are on the object."""
-    result = patch.copy()
-    result[:, 3] = 0
-    result[pixel_indices, 3] = 1
-    return result
-
-
 class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
     @given(
         generated_patch=flat_patch(),
@@ -421,3 +417,257 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
 
         assert surface_normal is not None
         assert get_angle_between(surface_normal, plane_normal) < NORMAL_TOLERANCE
+
+
+def angle_between_axes(
+    axis_1: npt.NDArray[np.float64], axis_2: npt.NDArray[np.float64]
+) -> float:
+    """Return the angle between two directions, ignoring their signs.
+
+    A surface bends the same way along a direction and its opposite, so a principal
+    direction can come out with either sign. `get_angle_between` would report 180
+    degrees for a correct direction with the opposite sign.
+    """
+    angle = float(get_angle_between(axis_1, axis_2))
+    return min(angle, np.pi - angle)
+
+
+# Largest accepted angle between a principal direction and the true one, for an exact
+# patch and its true surface normal.
+PRINCIPAL_DIRECTION_TOLERANCE = np.radians(0.01)
+
+# Largest accepted curvature error with a tilted surface normal, as a fraction of the
+# larger true curvature.
+TILTED_CURVATURE_TOLERANCE = 0.01
+
+# Largest accepted curvature error with noise, as a fraction of 1 / half_width. The
+# generated curvatures differ by 0.02 to 0.1 of 1 / half_width.
+NOISY_CURVATURE_TOLERANCE = 0.01
+
+
+class PrincipalCurvaturesTest(unittest.TestCase):
+    @given(generated_patch=curved_patch())
+    def test_true_normal_returns_curvatures_and_directions(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        curvatures = principal_curvatures(
+            generated_patch.patch,
+            generated_patch.center_index,
+            generated_patch.surface_normal,
+        )
+
+        assert curvatures is not None
+        np.testing.assert_allclose(
+            np.array([curvatures.pc1_curvature, curvatures.pc2_curvature])
+            * generated_patch.half_width,
+            np.array([generated_patch.pc1_curvature, generated_patch.pc2_curvature])
+            * generated_patch.half_width,
+            atol=DEFAULT_TOLERANCE,
+            rtol=0,
+        )
+        assert (
+            angle_between_axes(curvatures.pc1_direction, generated_patch.pc1_direction)
+            < PRINCIPAL_DIRECTION_TOLERANCE
+        )
+        assert (
+            angle_between_axes(curvatures.pc2_direction, generated_patch.pc2_direction)
+            < PRINCIPAL_DIRECTION_TOLERANCE
+        )
+
+    @given(generated_patch=curved_patch(), weighted=st.booleans())
+    def test_tilted_normal_and_directions_form_right_handed_orthonormal_frame(
+        self, generated_patch: CurvedPatch, weighted: bool
+    ) -> None:
+        curvatures = principal_curvatures(
+            generated_patch.patch,
+            generated_patch.center_index,
+            generated_patch.tilted_normal,
+            weighted=weighted,
+        )
+
+        assert curvatures is not None
+        frame = np.vstack(
+            [
+                generated_patch.tilted_normal,
+                curvatures.pc1_direction,
+                curvatures.pc2_direction,
+            ]
+        )
+        np.testing.assert_allclose(
+            frame @ frame.T, np.eye(3), atol=DEFAULT_TOLERANCE, rtol=0
+        )
+        np.testing.assert_allclose(
+            np.linalg.det(frame), 1.0, atol=DEFAULT_TOLERANCE, rtol=0
+        )
+
+    @given(generated_patch=curved_patch())
+    def test_tilted_normal_does_not_change_curvatures(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        curvatures = principal_curvatures(
+            generated_patch.patch,
+            generated_patch.center_index,
+            generated_patch.tilted_normal,
+        )
+
+        assert curvatures is not None
+        largest = max(
+            abs(generated_patch.pc1_curvature), abs(generated_patch.pc2_curvature)
+        )
+        np.testing.assert_allclose(
+            [curvatures.pc1_curvature, curvatures.pc2_curvature],
+            [generated_patch.pc1_curvature, generated_patch.pc2_curvature],
+            atol=TILTED_CURVATURE_TOLERANCE * largest,
+            rtol=0,
+        )
+
+    @given(generated_patch=curved_patch(min_curvature_gap=0.0, max_curvature_gap=0.0))
+    def test_umbilical_patch_has_equal_curvatures_and_orthonormal_frame(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        curvatures = principal_curvatures(
+            generated_patch.patch,
+            generated_patch.center_index,
+            generated_patch.surface_normal,
+        )
+
+        assert curvatures is not None
+        np.testing.assert_allclose(
+            np.array([curvatures.pc1_curvature, curvatures.pc2_curvature])
+            * generated_patch.half_width,
+            generated_patch.pc1_curvature * generated_patch.half_width,
+            atol=DEFAULT_TOLERANCE,
+            rtol=0,
+        )
+        frame = np.vstack(
+            [
+                generated_patch.surface_normal,
+                curvatures.pc1_direction,
+                curvatures.pc2_direction,
+            ]
+        )
+        np.testing.assert_allclose(
+            frame @ frame.T, np.eye(3), atol=DEFAULT_TOLERANCE, rtol=0
+        )
+
+    @given(generated_patch=curved_patch())
+    def test_patch_center_off_object_has_no_valid_principal_curvatures(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        patch = generated_patch.patch
+        patch[generated_patch.center_index, 3] = 0
+
+        curvatures = principal_curvatures(
+            patch, generated_patch.center_index, generated_patch.surface_normal
+        )
+
+        assert curvatures is None
+
+    @given(generated_patch=curved_patch())
+    def test_single_on_object_point_has_no_valid_principal_curvatures(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        patch = keep_on_object(generated_patch.patch, [generated_patch.center_index])
+
+        curvatures = principal_curvatures(
+            patch, generated_patch.center_index, generated_patch.surface_normal
+        )
+
+        assert curvatures is None
+
+    @given(generated_patch=curved_patch())
+    def test_five_on_object_points_have_no_valid_principal_curvatures(
+        self, generated_patch: CurvedPatch
+    ) -> None:
+        center = generated_patch.center_index
+        width = generated_patch.patch_width
+        patch = keep_on_object(
+            generated_patch.patch,
+            [center, center - 1, center + 1, center - width, center + width],
+        )
+
+        curvatures = principal_curvatures(patch, center, generated_patch.surface_normal)
+
+        assert curvatures is None
+
+    @given(
+        generated_patch=curved_patch(),
+        n_lines=st.integers(min_value=1, max_value=2),
+        is_row=st.booleans(),
+    )
+    def test_points_on_one_or_two_lines_have_no_valid_principal_curvatures(
+        self, generated_patch: CurvedPatch, n_lines: int, is_row: bool
+    ) -> None:
+        width = generated_patch.patch_width
+        pixels = np.arange(width**2).reshape(width, width)
+        lines = slice(width // 2, width // 2 + n_lines)
+        on_object = pixels[lines] if is_row else pixels[:, lines]
+        patch = keep_on_object(generated_patch.patch, on_object.ravel().tolist())
+
+        curvatures = principal_curvatures(
+            patch, generated_patch.center_index, generated_patch.surface_normal
+        )
+
+        assert curvatures is None
+
+    @given(
+        generated_patch=curved_patch(),
+        noise_factor=st.floats(min_value=0.01, max_value=0.05),
+        noise_seed=st.integers(min_value=0, max_value=2**32 - 1),
+    )
+    def test_depth_noise_barely_changes_curvatures_and_keeps_frame_orthonormal(
+        self, generated_patch: CurvedPatch, noise_factor: float, noise_seed: int
+    ) -> None:
+        patch = generated_patch.patch
+        pixel_spacing = generated_patch.half_width / (generated_patch.patch_width // 2)
+        depth_noise = np.random.default_rng(noise_seed).normal(
+            scale=noise_factor * pixel_spacing, size=len(patch)
+        )
+        patch[:, :3] += np.outer(depth_noise, generated_patch.surface_normal)
+
+        curvatures = principal_curvatures(
+            patch, generated_patch.center_index, generated_patch.surface_normal
+        )
+
+        assert curvatures is not None
+        np.testing.assert_allclose(
+            [curvatures.pc1_curvature, curvatures.pc2_curvature],
+            [generated_patch.pc1_curvature, generated_patch.pc2_curvature],
+            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.half_width,
+            rtol=0,
+        )
+        frame = np.vstack(
+            [
+                generated_patch.surface_normal,
+                curvatures.pc1_direction,
+                curvatures.pc2_direction,
+            ]
+        )
+        np.testing.assert_allclose(
+            frame @ frame.T, np.eye(3), atol=DEFAULT_TOLERANCE, rtol=0
+        )
+
+    @given(
+        generated_patch=curved_patch(),
+        lift_factor=st.floats(min_value=0.25, max_value=1.0),
+    )
+    def test_noisy_center_pixel_barely_changes_curvatures(
+        self, generated_patch: CurvedPatch, lift_factor: float
+    ) -> None:
+        patch = generated_patch.patch
+        pixel_spacing = generated_patch.half_width / (generated_patch.patch_width // 2)
+        patch[generated_patch.center_index, :3] += (
+            lift_factor * pixel_spacing * generated_patch.surface_normal
+        )
+
+        curvatures = principal_curvatures(
+            patch, generated_patch.center_index, generated_patch.surface_normal
+        )
+
+        assert curvatures is not None
+        np.testing.assert_allclose(
+            [curvatures.pc1_curvature, curvatures.pc2_curvature],
+            [generated_patch.pc1_curvature, generated_patch.pc2_curvature],
+            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.half_width,
+            rtol=0,
+        )
