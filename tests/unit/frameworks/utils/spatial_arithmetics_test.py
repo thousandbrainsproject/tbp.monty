@@ -83,7 +83,6 @@ def quaternions(draw: st.DrawFn):
     return qt.quaternion(*wxyz)
 
 
-rotation_objs = quaternions().map(lambda q: Rotation.from_quat([q.x, q.y, q.z, q.w]))
 rotation_matrix = quaternions().map(
     lambda q: Rotation.from_quat([q.x, q.y, q.z, q.w]).as_matrix()
 )
