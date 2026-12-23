@@ -155,8 +155,7 @@ learning_module_0:
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
     # Tolerance(s) when determining goal success
-    goal_tolerances:
-      location: 0.015 # distance in meters
+    location_tolerance: 0.015 # distance in meters
     # Number of necessary steps for a hypothesis-testing action to be considered
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
