@@ -8,9 +8,11 @@
 # https://opensource.org/licenses/MIT.
 
 import unittest
+from dataclasses import dataclass
 from unittest.mock import Mock
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
@@ -20,11 +22,15 @@ from tbp.monty.frameworks.utils.sensor_processing import (
     arc_from_projection,
     directional_curvature,
     point_pair_features,
+    surface_normal_total_least_squares,
 )
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    get_angle_between,
     normalize,
 )
+from tbp.monty.geometry import Rotation
 from tbp.monty.math import DEFAULT_TOLERANCE
+from tests.strategies.geometry import rotation
 from tests.unit.frameworks.utils.spatial_arithmetics_test import (
     nonzero_orthogonal_vectors,
 )
@@ -233,3 +239,185 @@ class PointPairFeaturesTest(unittest.TestCase):
             atol=DEFAULT_TOLERANCE,
             rtol=0,
         )
+
+
+NORMAL_TOLERANCE = np.radians(1.0)
+
+
+@dataclass
+class Patch:
+    center_index: int
+    depth_noise: float
+    patch: npt.NDArray[np.float64]
+    patch_width: int
+    pixel_spacing: float
+    rotation: Rotation
+
+
+@st.composite
+def flat_patch(draw: st.DrawFn) -> Patch:
+    """Generate a square sensor patch whose points all lie on one plane.
+
+    The patch is a grid on the plane z = 0, rotated by `rotation`, so the plane's
+    normal is `rotation.apply([0, 0, 1])`.
+
+    Args:
+        draw: The Hypothesis draw function.
+
+    Returns:
+        The patch and the values it was generated from. Its point cloud has shape
+        (patch_width**2, 4) in row-major pixel order. Columns are x, y, z and a
+        semantic ID, which is 1 (on object) for every point.
+    """
+    rot = draw(rotation())
+    patch_width = draw(st.integers(min_value=16, max_value=64))
+    pixel_spacing = draw(st.floats(min_value=1e-5, max_value=1e-2))
+    depth_noise_factor = draw(st.floats(min_value=0.01, max_value=0.05))
+    offsets = (np.arange(patch_width) - patch_width // 2) * pixel_spacing
+    x, y = np.meshgrid(offsets, offsets)
+    locations = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
+    return Patch(
+        center_index=patch_width * (patch_width // 2) + patch_width // 2,
+        depth_noise=depth_noise_factor * pixel_spacing,
+        patch=np.column_stack([rot.apply(locations), np.ones(x.size)]),
+        patch_width=patch_width,
+        pixel_spacing=pixel_spacing,
+        rotation=rot,
+    )
+
+
+def keep_on_object(
+    patch: npt.NDArray[np.float64], pixel_indices: list[int]
+) -> npt.NDArray[np.float64]:
+    """Return a copy of the patch where only the given pixels are on the object."""
+    result = patch.copy()
+    result[:, 3] = 0
+    result[pixel_indices, 3] = 1
+    return result
+
+
+class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
+    @given(
+        generated_patch=flat_patch(),
+        sensor_side=st.sampled_from([1.0, -1.0]),
+        noise_seed=st.integers(min_value=0, max_value=2**32 - 1),
+    )
+    def test_noisy_flat_patch_returns_plane_normal_facing_the_sensor(
+        self,
+        generated_patch: Patch,
+        sensor_side: float,
+        noise_seed: int,
+    ) -> None:
+        patch = generated_patch.patch
+        rng = np.random.default_rng(noise_seed)
+        patch[:, :3] += rng.normal(
+            scale=generated_patch.depth_noise, size=(generated_patch.patch_width**2, 3)
+        )
+        direction_to_sensor = sensor_side * generated_patch.rotation.apply(
+            [0.0, 0.0, 1.0]
+        )
+
+        surface_normal = surface_normal_total_least_squares(
+            patch, generated_patch.center_index, direction_to_sensor
+        )
+
+        assert surface_normal is not None
+        assert get_angle_between(surface_normal, direction_to_sensor) < NORMAL_TOLERANCE
+
+    @given(generated_patch=flat_patch())
+    def test_noise_free_flat_patch_returns_plane_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        plane_normal = generated_patch.rotation.apply([0.0, 0.0, 1.0])
+
+        surface_normal = surface_normal_total_least_squares(
+            generated_patch.patch, generated_patch.center_index, plane_normal
+        )
+
+        assert surface_normal is not None
+        np.testing.assert_allclose(
+            surface_normal, plane_normal, atol=DEFAULT_TOLERANCE, rtol=0
+        )
+
+    @given(generated_patch=flat_patch())
+    def test_patch_center_off_object_has_no_valid_surface_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        patch = generated_patch.patch
+        patch[generated_patch.center_index, 3] = 0
+
+        surface_normal = surface_normal_total_least_squares(
+            patch,
+            generated_patch.center_index,
+            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+        )
+
+        assert surface_normal is None
+
+    @given(generated_patch=flat_patch())
+    def test_single_on_object_point_has_no_valid_surface_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        patch = keep_on_object(generated_patch.patch, [generated_patch.center_index])
+
+        surface_normal = surface_normal_total_least_squares(
+            patch,
+            generated_patch.center_index,
+            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+        )
+
+        assert surface_normal is None
+
+    @given(generated_patch=flat_patch())
+    def test_two_on_object_points_have_no_valid_surface_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        patch = keep_on_object(
+            generated_patch.patch,
+            [generated_patch.center_index, generated_patch.center_index + 1],
+        )
+
+        surface_normal = surface_normal_total_least_squares(
+            patch,
+            generated_patch.center_index,
+            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+        )
+
+        assert surface_normal is None
+
+    @given(generated_patch=flat_patch())
+    def test_collinear_on_object_points_have_no_valid_surface_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        center_row = [generated_patch.center_index + offset for offset in range(-4, 5)]
+        patch = keep_on_object(generated_patch.patch, center_row)
+
+        surface_normal = surface_normal_total_least_squares(
+            patch,
+            generated_patch.center_index,
+            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+        )
+
+        assert surface_normal is None
+
+    @given(generated_patch=flat_patch())
+    def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(
+        self, generated_patch: Patch
+    ) -> None:
+        plane_normal = generated_patch.rotation.apply([0.0, 0.0, 1.0])
+        left_half = [
+            index
+            for index in range(generated_patch.patch_width**2)
+            if index % generated_patch.patch_width <= generated_patch.patch_width // 2
+        ]
+        patch = keep_on_object(generated_patch.patch, left_half)
+        patch[generated_patch.center_index, :3] += (
+            0.5 * generated_patch.pixel_spacing * plane_normal
+        )
+
+        surface_normal = surface_normal_total_least_squares(
+            patch, generated_patch.center_index, plane_normal
+        )
+
+        assert surface_normal is not None
+        assert get_angle_between(surface_normal, plane_normal) < NORMAL_TOLERANCE

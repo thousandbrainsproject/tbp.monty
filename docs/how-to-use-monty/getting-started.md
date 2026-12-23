@@ -151,8 +151,8 @@ unzip ycb_objects_1.0.zip
 
 | Models | Archive Format | Download Link |
 | --- | --- | --- |
-| pretrained_ycb_v16 | tgz |  [pretrained_ycb_v16.tgz](https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v16.tgz) |
-| pretrained_ycb_v16 | zip |  [pretrained_ycb_v16.zip](https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v16.zip) |
+| pretrained_ycb_v17 | tgz |  [pretrained_ycb_v17.tgz](https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v17.tgz) |
+| pretrained_ycb_v17 | zip |  [pretrained_ycb_v17.zip](https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v17.zip) |
 
 Unpack the archive in the `~/tbp/results/monty/pretrained_models/` folder. For example:
 
@@ -161,23 +161,23 @@ mkdir -p ~/tbp/results/monty/pretrained_models/
 
 cd ~/tbp/results/monty/pretrained_models/
 
-curl -L https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v16.tgz | tar -xzf -
+curl -L https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v17.tgz | tar -xzf -
 ```
 ```shell zip
 mkdir -p ~/tbp/results/monty/pretrained_models/
 
 cd ~/tbp/results/monty/pretrained_models/
 
-curl -O https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v16.zip
+curl -O https://tbp-pretrained-models-public-c9c24aef2e49b897.s3.us-east-2.amazonaws.com/tbp.monty/pretrained_ycb_v17.zip
 
-unzip pretrained_ycb_v16.zip
+unzip pretrained_ycb_v17.zip
 ```
 
 The folder should then have the following structure:
 
 ```
 ~/tbp/results/monty/pretrained_models/
-|-- pretrained_ycb_v16/
+|-- pretrained_ycb_v17/
 |   |-- supervised_pre_training_5lms
 |   |-- supervised_pre_training_5lms_all_objects
 |   |-- ...
@@ -187,8 +187,8 @@ The folder should then have the following structure:
 > To unpack an archive you should be able to double-click on it.
 >
 > To unpack via the command line, copy the archive into the `~/tbp/results/monty/pretrained_models/` folder and inside that folder run:
-> - for a `tgz` archive, `tar -xzf pretrained_ycb_v16.tgz`.
-> - for a `zip` archive, `unzip pretrained_ycb_v16.zip`.
+> - for a `tgz` archive, `tar -xzf pretrained_ycb_v17.tgz`.
+> - for a `zip` archive, `unzip pretrained_ycb_v17.zip`.
 
 ## [Optional] Set Environment Variables
 
@@ -200,7 +200,7 @@ If you did not save the pre-trained models in the `~/tbp/results/monty/pretraine
 export MONTY_MODELS=/path/to/your/pretrained/models/dir
 ```
 
-This path should point to the `pretrained_models` folder that contains the `pretrained_ycb_v16` folders.
+This path should point to the `pretrained_models` folder that contains the `pretrained_ycb_v17` folders.
 
 
 ### MONTY_DATA
