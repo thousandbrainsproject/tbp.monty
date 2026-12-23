@@ -43,7 +43,6 @@ from tbp.monty.frameworks.utils.graph_matching_utils import (
     get_scaled_evidences,
 )
 from tbp.monty.geometry import OrientationMatrix, Rotation
-from tbp.monty.runtime import is_location_only_step
 
 __all__ = ["EvidenceGraphLM", "InvalidEvidenceThresholdConfig"]
 
@@ -362,59 +361,6 @@ class EvidenceGraphLM(GraphLM):
                 hypotheses, displacement, graph_id
             )
         self.buffer.last_location = current_location.copy()
-
-    def receive(
-        self,
-        ctx: RuntimeContext,
-        sm_percepts: Collection[Message] | None,
-        lm_percepts: Collection[Message],
-        lm_contexts: Collection[Message],  # noqa: ARG002
-        lm_votes: Collection[Message],  # noqa: ARG002
-        compute_possible_matches: bool = True,
-    ) -> None:
-        if sm_percepts is not None and is_location_only_step(sm_percepts):
-            self.add_lm_processing_to_buffer_stats(lm_processed=False)
-            self.stepwise_targets_list.append(self.stepwise_target_object)
-            return
-
-        first_movement_detected = self._agent_moved_since_reset()
-        percepts = (
-            [*sm_percepts, *lm_percepts] if sm_percepts is not None else [*lm_percepts]
-        )
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
-
-        # TODO: Remove this early return.
-        #       It is the difference between an exploratory step and a matching step.
-        if not compute_possible_matches:
-            self.add_lm_processing_to_buffer_stats(lm_processed=True)
-            return
-
-        if first_movement_detected:
-            logger.debug("performing matching step.")
-        else:
-            logger.debug("we have not moved yet.")
-
-        feature_percepts = [p for p in percepts if p.process_features_in_lm]
-
-        self._compute_possible_matches(
-            ctx, feature_percepts, first_movement_detected=first_movement_detected
-        )
-
-        if len(self.get_possible_matches()) == 0:
-            self.set_individual_ts(terminal_state="no_match")
-
-        if self.gsg is not None:
-            self.gsg.step(ctx, feature_percepts)
-
-        stats = self.collect_stats_to_save()
-        self.buffer.update_stats(stats, append=self.has_detailed_logger)
-
-        # TODO: Fix voting, currently there is no common voting message format
-        #       This is where voting handling would go.
-
-        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
     def send(
         self,
