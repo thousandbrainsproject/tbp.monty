@@ -38,7 +38,7 @@ from tbp.monty.learning_modules.matcher import (
 
 if TYPE_CHECKING:
     from tbp.monty.frameworks.models.feature_location_matching import (
-        FeatureGraphMemory,
+        FeatureGraphMemory,  # ruff:ignore[runtime-import-in-type-checking-block]
     )
 
 __all__ = ["FeatureHypotheses", "FeatureMatcher"]
