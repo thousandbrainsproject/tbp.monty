@@ -29,7 +29,8 @@ min_eval_steps: 20
 # v14 : First models trained on MuJoCo
 # v15 : Models stored as picked NumpyGraph
 # v16 : MuJoCo shadow maps and MSAA disabled to match Habitat
-pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v16}
+# v17 : Retrained with the TLS surface normal fit through the centroid, using eigh. From PR#1354
+pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v17}
 
 # v1 : Trained on version 1.0 of the compositional objects dataset (logos had transparent backgrounds)
 # v2 : Trained on version 1.1 of the compositional objects dataset (logos on white "stickers")
@@ -48,7 +49,8 @@ pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v16}
 # v15 : Retrained with burst sampling fixed for OrientationMatrix inputs. From PR#1344
 # v16 : Compositional parents retrained without exploratory steps. From PR#1346
 # v17 : MuJoCo shadow maps and MSAA disabled to match Habitat. From PR#1353
-compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v17}
+# v18 : Retrained with the TLS surface normal fit through the centroid, using eigh. From PR#1354
+compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v18}
 
 # 14 unique rotations that give good views of the object. Same rotations used
 # for supervised pretraining.

@@ -157,8 +157,7 @@ Now we specify the learning module config. We define five learning modules with 
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
     # Tolerance(s) when determining goal success
-    goal_tolerances:
-      location: 0.015 # distance in meters
+    location_tolerance: 0.015 # distance in meters
     min_post_goal_success_steps: 5 # Number of necessary steps for a hypothesis
   hypotheses_updater_args:
     max_nneighbors: 10

@@ -324,7 +324,7 @@ class Goal(Message):
         sender_id: str,
         sender_type: str,
         process_features_in_lm: bool,
-        goal_tolerances: dict[str, Any] | None,
+        location_tolerance: float | None,
         info: dict[str, Any] | None = None,
     ):
         """Initialize a goal.
@@ -347,14 +347,14 @@ class Goal(Message):
             process_features_in_lm: a boolean indicating whether the receiving
               learning module should process the goal's features, as opposed to
               treating it as carrying only a target location.
-            goal_tolerances: Dictionary of tolerances that GSGs use when determining
-                whether the current state of the LM matches the driving goal
+            location_tolerance: Tolerance that GSGs use when determining
+                whether the current location of the LM matches the driving goal
                 or `None`. As such, a GSG can send a goal with more or less
-                strict tolerances if certain elements of the message (e.g. the location
+                strict tolerance if certain elements of the message (e.g. the location
                 of a mug vs its orientation) are more or less important.
             info: Optional metadata for logging purposes.
         """
-        self.goal_tolerances = goal_tolerances
+        self.location_tolerance = location_tolerance
         self.info = info or {}
 
         super().__init__(
@@ -434,7 +434,7 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
         "process_features_in_lm": goal.process_features_in_lm,
         "sender_id": goal.sender_id,
         "sender_type": goal.sender_type,
-        "goal_tolerances": goal.goal_tolerances,
+        "location_tolerance": goal.location_tolerance,
         "info": goal.info,
     }
 
