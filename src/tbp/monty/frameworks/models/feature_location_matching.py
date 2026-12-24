@@ -21,17 +21,16 @@ from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMes
 from tbp.monty.frameworks.models.graph_matching import GraphLM, GraphMemory
 from tbp.monty.frameworks.utils.graph_matching_utils import (
     add_pose_features_to_tolerances,
-    get_initial_possible_poses,
     get_unique_paths,
-    possible_sensed_directions,
 )
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
-    align_orthonormal_vectors,
-    get_angle,
     get_unique_rotations,
-    rotate_pose_vectors,
 )
-from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tbp.monty.learning_modules.matcher import Matcher
+from tbp.monty.learning_modules.matchers.feature import (
+    FeatureHypotheses,
+    FeatureMatcher,
+)
 
 __all__ = ["FeatureGraphLM", "FeatureGraphMemory"]
 
@@ -57,6 +56,8 @@ class FeatureGraphLM(GraphLM):
         graph_delta_thresholds: dict[str, dict[str, Any]] | None = None,
         initial_possible_poses: str = "informed",
         umbilical_num_poses: int = 8,
+        matcher_class: type[Matcher[FeatureHypotheses]] = FeatureMatcher,
+        matcher_args: dict[str, Any] | None = None,
     ) -> None:
         """Initialize Learning Module.
 
@@ -81,6 +82,8 @@ class FeatureGraphLM(GraphLM):
                 In ["uniform", "informed", list]. default = "informed".
             umbilical_num_poses: Number of samples rotations in the direction
                 of the plane perpendicular to the surface normal.
+            matcher_class: The type of matcher to associate with the LM.
+            matcher_args: Dictionary of configuration parameters for the matcher.
         """
         super().__init__()
         self.graph_memory = FeatureGraphMemory(
@@ -97,9 +100,21 @@ class FeatureGraphLM(GraphLM):
         # TODO: not ideal solution
         self.graph_memory.features_to_use = self.tolerances
 
-        self.initial_possible_poses = get_initial_possible_poses(initial_possible_poses)
-        self.umbilical_num_poses = umbilical_num_poses
         self.possible_poses = {}
+
+        # Every Matcher gets at least the following arguments because they are either
+        # constructed or edited in the constructor, or they are shared with the
+        # learning module.
+        # TODO: Construct using Hydra and pass in a constructed Matcher
+        matcher_args = dict(matcher_args) if matcher_args is not None else {}
+        matcher_args.update(
+            graph_memory=self.graph_memory,
+            initial_possible_poses=initial_possible_poses,
+            max_match_distance=self.max_match_distance,
+            tolerances=self.tolerances,
+            umbilical_num_poses=umbilical_num_poses,
+        )
+        self._matcher = matcher_class(**matcher_args)
 
         # TODO: make this part of `__init__()` after `reset_stm()` is removed.
         self._init_FeatureGraphLM()
@@ -254,7 +269,6 @@ class FeatureGraphLM(GraphLM):
 
             self._add_votes_to_buffer_stats(vote_data)
 
-    # ------------------ Getters & Setters ---------------------
     def get_unique_pose_if_available(self, object_id):
         """Get the pose of an object if we know it.
 
@@ -338,6 +352,20 @@ class FeatureGraphLM(GraphLM):
 
         return None, None
 
+    @property
+    def _hypotheses(self) -> FeatureHypotheses:
+        return FeatureHypotheses(
+            possible_matches=self.possible_matches,
+            possible_poses=self.possible_poses,
+            possible_paths=self.possible_paths,
+        )
+
+    @_hypotheses.setter
+    def _hypotheses(self, hypotheses: FeatureHypotheses):
+        self.possible_matches = hypotheses.possible_matches
+        self.possible_poses = hypotheses.possible_poses
+        self.possible_paths = hypotheses.possible_paths
+
     def _check_for_symmetry(self, current_unique_poses, num_unique_locations):
         """Check for symmetry and update symmetry evidence count.
 
@@ -378,255 +406,11 @@ class FeatureGraphLM(GraphLM):
         """
         return self.symmetry_evidence >= self.required_symmetry_evidence
 
-    # ======================= Private ==========================
-
-    # ------------------- Main Algorithm -----------------------
-    def _update_possible_matches(self, ctx: RuntimeContext, query):
-        """Go through all objects and update possible matches.
-
-        Args:
-            ctx: The runtime context.
-            query: current features at location.
-        """
-        consistent_objects = {}
-        for graph_id in self.possible_matches:
-            consistent = self._update_matches_using_features(
-                ctx, query[0], query[1], graph_id
-            )
-            consistent_objects[graph_id] = consistent
-        self._remove_inconsistent_objects(consistent_objects)
-
-    def _update_matches_using_features(
-        self, ctx: RuntimeContext, features, displacement, graph_id
-    ):
-        """Use displacement to compare observed features to possible graph features.
-
-        At first observation (no displacement yet):
-            Check which nodes in the graph are consistent with the observed features.
-            -> these will be the possible start locations.
-            Initialize possible poses for each location. Either by taking hard coded
-            poses in 45 degree increments or by using the pose dependent features to
-            determine possible poses for each location.
-        For each following step:
-            Get list of nodes that match with the observed features.
-            For each possible location (path):
-                For each possible pose at this location:
-                    - Take the displacement and rotate it by the pose.
-                    - Search location = location + rotated displacement
-                    - Find nearest node to search location in the list of matching
-                      feature nodes.
-                    - check if pose dependent features at this node match with tested
-                      pose. If not, look at next closest node (if distance <
-                      max_node_distance)
-                    - If we find a nearby matching node, add the search location as a
-                      new possible location to the path (and the pose to possible
-                      poses for this path). If not, remove this pose from possible
-                      poses. If no poses are left for this path, remove the path.
-        return len(possible_paths) > 0
-
-        Args:
-            ctx: The runtime context.
-            features: Observed features at current time step.
-            displacement: Displacement from previous location to current.
-            graph_id: ID of model that should be tested.
-
-        Returns:
-            Whether we still have possible locations on this object.
-        """
-        new_possible_paths = []
-        if displacement is None:
-            # This is the first observation before we moved -> check where in the
-            # graph the feature can be found
-            (
-                path_start_ids,
-                new_possible_paths,
-            ) = self.graph_memory.get_nodes_with_matching_features(
-                graph_id=graph_id,
-                features=features,
-                list_of_lists=True,
-            )
-
-            if self.initial_possible_poses is None:
-                # Get initial poses informed by pose features
-                n_removed = 0
-                for path_id, node_id in enumerate(path_start_ids):
-                    possible_poses_for_path = self._get_informed_possible_poses(
-                        ctx, graph_id, node_id, features
-                    )
-                    if len(possible_poses_for_path) > 0:
-                        self.possible_poses[graph_id].append(possible_poses_for_path)
-                    else:
-                        new_possible_paths.pop(path_id - n_removed)
-                        n_removed += 1
-            else:
-                # use uniformly distributed initial poses (in 45 degree intervals)
-                self.possible_poses[graph_id] = [
-                    self.initial_possible_poses.copy()
-                    for _ in range(len(new_possible_paths))
-                ]
-        else:
-            # We have already moved -> guide the node matching with displacement
-            (
-                new_possible_paths,
-                new_possible_poses,
-            ) = self._get_new_possible_paths_and_poses(graph_id, features, displacement)
-
-            self.possible_poses[graph_id] = new_possible_poses
-            if len(self.possible_poses[graph_id]) < 10:
-                logger.info(
-                    f"possible poses after matching for "
-                    f"{graph_id}: {self.get_possible_poses()[graph_id]}"
-                )
-        self.possible_paths[graph_id] = new_possible_paths
-        logger.debug(
-            f"possible paths after matching for "
-            f"{graph_id}: {len(self.possible_paths[graph_id])}"
-        )
-        return len(self.possible_paths[graph_id]) > 0
-
-    def _get_new_possible_paths_and_poses(self, graph_id, features, displacement):
-        """Use new displacement and features to update possible paths and poses.
-
-        Returns:
-            New possible paths and poses.
-        """
-        first_input_channel = next(iter(features.keys()))
-        new_possible_paths = []
-        new_possible_poses = []
-
-        (
-            feature_matched_node_ids,
-            feature_matched_locs,
-        ) = self.graph_memory.get_nodes_with_matching_features(
-            graph_id=graph_id,
-            features=features,
-        )
-
-        # if no points have the right features, it can't be this object
-        if len(feature_matched_node_ids) == 0:
-            return [], []
-
-        # create a new KDtree with only eligible nodes
-        reduced_tree = KDTree(feature_matched_locs, leaf_size=2)
-
-        for path_id, path in enumerate(self.possible_paths[graph_id]):
-            node_pos = path[-1]
-
-            for pose in self.possible_poses[graph_id][path_id]:
-                # This will just be one after the first step.
-                search_pos = node_pos + pose.apply(displacement.copy())
-
-                searching_near_nodes = True
-                num_loops = 0
-                closest_node_ds, closest_reduced_node_ids = reduced_tree.query(
-                    [search_pos],
-                    k=len(feature_matched_node_ids),
-                    sort_results=True,
-                )
-                while searching_near_nodes and num_loops < len(
-                    feature_matched_node_ids
-                ):
-                    # Find closest node using KD Tree search
-                    closest_node_id = feature_matched_node_ids[
-                        closest_reduced_node_ids[0][num_loops]
-                    ]
-                    closest_node_d = closest_node_ds[0][num_loops]
-
-                    if closest_node_d > self.max_match_distance:
-                        searching_near_nodes = False
-                    else:
-                        # Check if the feature pose matches the tested pose
-                        new_pos_features = self.graph_memory.get_features_at_node(
-                            graph_id,
-                            first_input_channel,
-                            closest_node_id,
-                            feature_keys=["pose_vectors", "pose_fully_defined"],
-                        )
-                        pose_vectors = rotate_pose_vectors(
-                            features[first_input_channel]["pose_vectors"], pose
-                        )
-                        pose_fully_defined = features[first_input_channel][
-                            "pose_fully_defined"
-                        ]
-                        node_pose_vectors = SurfacePoseVectors(
-                            new_pos_features["pose_vectors"].reshape((3, 3))
-                        )
-                        pose_features_match = self._match_pose_dependent_features(
-                            pose_vectors,
-                            pose_fully_defined,
-                            node_pose_vectors,
-                            first_input_channel,
-                        )
-                        if pose_features_match:
-                            searching_near_nodes = False
-                            new_possible_paths.append(
-                                np.append(path, [search_pos], axis=0)
-                            )
-                            new_possible_poses.append([pose])
-                        else:
-                            num_loops += 1
-        return new_possible_paths, new_possible_poses
-
-    def _match_pose_dependent_features(
-        self,
-        query_pose_vectors: SurfacePoseVectors,
-        query_pose_fully_defined: bool,
-        node_pose_vectors: SurfacePoseVectors,
-        input_channel: str,
-    ) -> bool:
-        """Determine whether pose features match.
-
-        Compares the angle between observed and stored pose_vectors (from SM this
-        corresponds to surface normal and curvature direction) and checks whether it is
-        below the specified tolerance.
-
-        Args:
-            query_pose_vectors: Observed pose vectors.
-            query_pose_fully_defined: Whether observed pose vectors have fully defined
-            pose.
-            node_pose_vectors: Stored pose vectors in Object Model.
-            input_channel: Name of input, e.g., patch_0.
-
-        Returns:
-            Whether feature matches given self.tolerances
-        """
-        sn_angle = get_angle(
-            query_pose_vectors.surface_normal,
-            node_pose_vectors.surface_normal,
-        )
-        if query_pose_fully_defined:
-            pc1_angle = get_angle(
-                query_pose_vectors.principal_curvature_1,
-                node_pose_vectors.principal_curvature_1,
-            )
-            # account for the fact the curvature directions can be flipped
-            # by 180 degrees
-            # TODO H: what to do at higher level LMs?
-            pc1_angle = np.pi / 2 - np.abs(pc1_angle - np.pi / 2)
-            consistent_pc1 = (
-                pc1_angle < self.tolerances[input_channel]["pose_vectors"][1]
-            )
-            if not consistent_pc1:
-                return False
-        return bool(sn_angle < self.tolerances[input_channel]["pose_vectors"][0])
-
     def _remove_object_from_matches(self, graph_id):
         """Remove object and its poses from possible matches."""
         self.possible_matches.pop(graph_id)
         self.possible_poses[graph_id] = []
         self.possible_paths[graph_id] = []
-
-    def _remove_inconsistent_objects(self, consistent_objects):
-        """Remove objects from the list of possible objects.
-
-        Args:
-            consistent_objects: For each object whether it is still consistent.
-        """
-        for graph_id in consistent_objects:
-            if consistent_objects[graph_id] is False:
-                self._remove_object_from_matches(graph_id)
-
-    # ------------------------ Helper --------------------------
 
     def _get_possible_recent_paths(self, object_id, n_back=4):
         """Return n_back steps of the current possible unique paths.
@@ -655,60 +439,6 @@ class FeatureGraphLM(GraphLM):
                 recent_paths, threshold=self.path_similarity_threshold
             )
         return unique_recent_paths
-
-    def _get_informed_possible_poses(
-        self,
-        ctx: RuntimeContext,
-        graph_id,
-        node_id,
-        sensed_features,
-        n_samples=0,
-        kappa=100,
-    ):
-        """Use the 1st input channel to get possible initial poses.
-
-        Returns:
-            Possible initial poses.
-        """
-        possible_poses = []
-        all_input_channels = list(sensed_features.keys())
-        first_input_channel = all_input_channels[0]
-        node_directions = self.graph_memory.get_rotation_features_at_node(
-            graph_id, node_id, first_input_channel
-        )
-        sensed_directions = sensed_features[first_input_channel]["pose_vectors"]
-        # Check if PCs in patch are similar -> need to sample more directions
-        if sensed_features[first_input_channel]["pose_fully_defined"]:
-            # 2 possibilities since the curvature directions may be flipped
-            possible_s_d = possible_sensed_directions(sensed_directions, 2)
-        else:
-            logger.debug(
-                "PC 1 is similar to PC2 -> Their directions are not meaningful"
-            )
-            possible_s_d = possible_sensed_directions(
-                sensed_directions, self.umbilical_num_poses
-            )
-
-        for s_d in possible_s_d:
-            # Since we have orthonormal vectors and know their correspondence we can
-            # directly calculate the rotation instead of using the Kabsch esimate used
-            # in Rotation.align_vectors
-            r, err = align_orthonormal_vectors(node_directions, s_d)
-            if err < 1:
-                possible_poses.append(r)
-                for _ in range(n_samples):
-                    # If we do this we need a better terminal condition for similar
-                    # rotations or more robustness. n_sample currently set to 0.
-                    rand_rot = ctx.rng.vonmises(0, kappa, 3)
-                    rot = Rotation.from_euler(
-                        "xyz", [rand_rot[0], rand_rot[1], rand_rot[2]]
-                    )
-                    r_sample = r * rot
-                    possible_poses.append(r_sample)
-
-        return possible_poses
-
-    # ----------------------- Logging --------------------------
 
     def _add_detailed_stats(self, stats):
         stats["possible_paths"] = self.get_possible_paths()

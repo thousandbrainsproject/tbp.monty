@@ -187,11 +187,7 @@ class GraphLearningTest(BaseGraphTest):
                     )
                 self.assertEqual(
                     step + 1,
-                    len(
-                        exp.model.learning_modules[0].buffer.displacements[
-                            "displacement"
-                        ]
-                    ),
+                    len(exp.model.learning_modules[0].buffer.displacements),
                     "buffer does not contain the right amount of displacements.",
                 )
                 self.assertSetEqual(
@@ -340,7 +336,8 @@ class GraphLearningTest(BaseGraphTest):
                         lm_cfg = exp._monty_cfg["learning_modules"]["learning_module_0"]
                         lm_cfg["max_match_distance"] = 0.1
                     else:
-                        exp.model.learning_modules[0].max_match_distance = 0.1
+                        lm = exp.model.learning_modules[0]
+                        lm._matcher._max_match_distance = 0.1
                 if e >= 4:
                     # set curvature threshold high to get time outs
                     if exp._recreation_mode:

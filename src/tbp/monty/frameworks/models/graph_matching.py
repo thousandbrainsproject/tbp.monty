@@ -40,6 +40,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     apply_rf_transform_to_points,
 )
 from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
+from tbp.monty.learning_modules.matcher import Matcher, MatchResult
 from tbp.monty.memento import Memento
 from tbp.monty.runtime import is_location_only_step
 from tbp.monty.telemetry.schemas import TelemetryEvent
@@ -290,6 +291,10 @@ class GraphLM(LearningModule):
 
     _goals: list[Goal]
     """Cache of goals for ``propose_region`` to reference."""
+    _hypotheses: Any  # TODO: GraphLM[H]
+    """The hypotheses that the matcher updates."""
+    _matcher: Matcher[Any]
+    """Matches percepts to the models in memory."""
     possible_paths: dict[str, Any]
     detected_rotation_r: Rotation | None
     primary_target: str | None
@@ -427,11 +432,15 @@ class GraphLM(LearningModule):
 
         feature_percepts = [p for p in percepts if p.process_features_in_lm]
 
-        self._compute_possible_matches(
-            ctx, feature_percepts, first_movement_detected=first_movement_detected
+        displacement = (
+            self.buffer.current_displacement() if first_movement_detected else None
         )
+        result = self._matcher.match(
+            ctx, feature_percepts, self._hypotheses, displacement
+        )
+        self._store_match_result(result)
 
-        if len(self.get_possible_matches()) == 0:
+        if len(result.possible_matches) == 0:
             self.set_individual_ts(terminal_state="no_match")
 
         if self.gsg is not None:
@@ -442,6 +451,9 @@ class GraphLM(LearningModule):
 
         # TODO: Fix voting, currently there is no common voting message format
         #       This is where voting handling would go.
+
+    def _store_match_result(self, result: MatchResult[Any]) -> None:
+        self._hypotheses = result.hypotheses
 
     def send(
         self,
@@ -809,41 +821,6 @@ class GraphLM(LearningModule):
         # update any internal state based on the contents of memory.
         self.init_from_ltm()
 
-    # ======================= Private ==========================
-
-    # ------------------- Main Algorithm -----------------------
-    def _compute_possible_matches(
-        self, ctx: RuntimeContext, observations, first_movement_detected=True
-    ):
-        """Use graph memory to get the current possible matches.
-
-        Args:
-            ctx: The runtime context.
-            observations: Observations to use for computing possible matches.
-            first_movement_detected: Whether the agent has moved since the buffer reset
-                signal.
-        """
-        if first_movement_detected:
-            query = [
-                self._select_features_to_use(observations),
-                self.buffer.current_displacement(),
-            ]
-        else:
-            query = [
-                self._select_features_to_use(observations),
-                None,
-            ]
-
-        logger.debug(f"query: {query}")
-
-        self._update_possible_matches(ctx, query=query)
-
-    def _update_possible_matches(self, ctx: RuntimeContext):
-        # QUESTION: Should we give this a more general name? Like update_hypotheses
-        # or update_state?
-        # QUESTION: Should this actually be something handled in LMs?
-        raise NotImplementedError("Need to implement way to update memory hypotheses")
-
     def _update_memory(self) -> None:
         """Give all infos to graph_memory.update_memory to determine how to update."""
         if self.detected_object is None:
@@ -903,41 +880,8 @@ class GraphLM(LearningModule):
         else:
             displacement = np.zeros(3)
         for p in percepts:
-            p.set_displacement(displacement)
+            p.displacement = displacement
         return percepts
-
-    def _select_features_to_use(self, percepts: list[Message]):
-        """Extract the features from percepts that are specified in tolerances.
-
-        TODO: requires self.tolerances
-        TODO S: if keeping the dict format, move this function to Message class
-
-        Returns:
-            Features to use.
-        """
-        features_to_use = {}
-        for percept in percepts:
-            input_channel = percept.sender_id
-            features_to_use[input_channel] = {}
-            for feature in percept.morphological_features:
-                # in evidence matching pose_vectors are always added to tolerances
-                # since they are requires for matching.
-                if (
-                    feature in self.tolerances[input_channel]
-                    or feature == "pose_fully_defined"
-                ):
-                    features_to_use[input_channel][feature] = (
-                        percept.morphological_features[feature]
-                    )
-            for feature in percept.non_morphological_features:
-                if feature in self.tolerances[input_channel]:
-                    features_to_use[input_channel][feature] = (
-                        percept.non_morphological_features[feature]
-                    )
-
-        return features_to_use
-
-    # ----------------------- Logging --------------------------
 
     def _add_votes_to_buffer_stats(self, vote_data):
         """Add votes to buffer stats.

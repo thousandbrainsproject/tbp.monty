@@ -44,9 +44,6 @@ from tbp.monty.frameworks.models.evidence_matching.hypotheses_displacer import (
 from tbp.monty.frameworks.models.evidence_matching.hypotheses_updater import (
     HypothesesUpdateTelemetry,
 )
-from tbp.monty.frameworks.models.evidence_matching.learning_module import (
-    InvalidEvidenceThresholdConfig,
-)
 from tbp.monty.frameworks.utils.graph_matching_utils import (
     get_initial_possible_poses,
     possible_sensed_directions,
@@ -55,6 +52,9 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     align_multiple_orthonormal_vectors,
 )
 from tbp.monty.geometry import OrientationMatrix, SurfacePoseVectors
+from tbp.monty.learning_modules.matchers.evidence import (
+    InvalidEvidenceThresholdConfig,
+)
 
 
 @dataclass

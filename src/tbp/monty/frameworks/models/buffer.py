@@ -15,7 +15,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Collection, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -57,7 +57,7 @@ class FeatureAtLocationBuffer:
         self.input_percepts = []
 
         self.last_location = None
-        self.displacements = {}
+        self.displacements = np.empty((0, 3))
 
         self.channel_sender_types = {}
         self.pose_vector_types = {}
@@ -288,7 +288,7 @@ class FeatureAtLocationBuffer:
         Returns:
             The nth displacement.
         """
-        return self.displacements["displacement"][n]
+        return self.displacements[n]
 
     def current_displacement(self) -> npt.NDArray[np.float64]:
         """Get the current displacement.
@@ -297,26 +297,6 @@ class FeatureAtLocationBuffer:
             The current displacement.
         """
         return self.nth_displacement(-1)
-
-    def current_ppf(self) -> npt.NDArray[np.float64]:
-        """Get the current ppf.
-
-        Returns:
-            The current ppf.
-        """
-        return copy.deepcopy(self.displacements["ppf"][-1])
-
-    def first_displacement_len(self) -> float:
-        """Get length of first observed displacement.
-
-        Use for scale in DisplacementLM.
-
-        Returns:
-            The length of the first observed displacement.
-        """
-        if "ppf" in self.displacements:
-            return self.displacements["ppf"][1][0]
-        return np.linalg.norm(self.displacements["displacement"][1])
 
     def get_all_features_on_object(self):
         """Get all observed features that were on the object.
@@ -517,37 +497,20 @@ class FeatureAtLocationBuffer:
         """
         sm_percepts = [p for p in percepts if p.is_from_sm()]
         first_percept = sm_percepts[0]
-        if getattr(first_percept, "displacement", None):
-            for name in first_percept.displacement:
-                self._add_displacement(name, first_percept.displacement[name])
+        displacement = getattr(first_percept, "displacement", None)
+        if displacement is not None:
+            self.displacements = self._pad_to_target_length(
+                existing_vals=self.displacements,
+                target_length=len(self) + 1,
+                new_val_len=len(displacement),
+            )
+            self.displacements[-1] = displacement
 
         current_location = location_mean(sm_percepts)
         assert current_location is not None, (
             "Should have at least one sensor module percept with location"
         )
         self.last_location = current_location.copy()
-
-    def _add_displacement(
-        self,
-        name: Literal["displacement", "ppf"],
-        val: npt.NDArray[np.float64],
-    ) -> None:
-        """Add a displacement value to the global displacement buffer.
-
-        Args:
-            name: Name of the displacement (e.g. "displacement", "ppf").
-            val: Value of the displacement.
-        """
-        if name not in self.displacements:
-            self.displacements[name] = np.full((len(self), len(val)), np.nan)
-
-        padded_vals = self._pad_to_target_length(
-            existing_vals=self.displacements[name],
-            target_length=len(self) + 1,
-            new_val_len=val.shape[0],
-        )
-        self.displacements[name] = padded_vals
-        self.displacements[name][-1] = val
 
     def _pad_to_target_length(
         self,

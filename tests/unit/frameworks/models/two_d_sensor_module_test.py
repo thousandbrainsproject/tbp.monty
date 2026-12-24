@@ -205,7 +205,7 @@ class TwoDSensorModuleInitTest(unittest.TestCase):
         assert msg.pass_message is True
         assert msg.process_features_in_lm is False
         assert "pose_vectors" not in msg.morphological_features
-        np.testing.assert_allclose(msg.displacement["displacement"], np.zeros(3))
+        np.testing.assert_allclose(msg.displacement, np.zeros(3))
         assert two_d_sm._tangent_frame is None
 
     def test_like_how_monty_uses_two_d_sm(self) -> None:
@@ -487,9 +487,5 @@ class TwoDSensorModuleTangentFrameTest(unittest.TestCase):
         np.testing.assert_allclose(outputs[0].location, [1.0, 2.0, 0.0])
         np.testing.assert_allclose(outputs[1].location, [2.0, 2.0, 0.0])
         np.testing.assert_allclose(outputs[2].location, [2.0, 4.0, 0.0])
-        np.testing.assert_allclose(
-            outputs[1].displacement["displacement"], [1.0, 0.0, 0.0]
-        )
-        np.testing.assert_allclose(
-            outputs[2].displacement["displacement"], [0.0, 2.0, 0.0]
-        )
+        np.testing.assert_allclose(outputs[1].displacement, [1.0, 0.0, 0.0])
+        np.testing.assert_allclose(outputs[2].displacement, [0.0, 2.0, 0.0])

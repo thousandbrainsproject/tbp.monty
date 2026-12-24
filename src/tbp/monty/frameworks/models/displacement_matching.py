@@ -8,25 +8,22 @@
 # license that can be found in the LICENSE file or at
 # https://opensource.org/licenses/MIT.
 
-from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
-from tbp.monty.memento import Memento
-
-if TYPE_CHECKING:
-    from tbp.monty.cmp import Message
-
-from tbp.monty.cmp import location_mean
-from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.models.graph_matching import GraphLM, GraphMemory
 from tbp.monty.frameworks.models.object_model import GraphObjectModel
-from tbp.monty.frameworks.utils.graph_matching_utils import is_in_ranges
-from tbp.monty.frameworks.utils.sensor_processing import point_pair_features
 from tbp.monty.geometry import Rotation
+from tbp.monty.learning_modules.matcher import Matcher
+from tbp.monty.learning_modules.matchers.displacement import (
+    DisplacementHypotheses,
+    DisplacementMatcher,
+)
+from tbp.monty.memento import Memento
 
 __all__ = ["DisplacementGraphLM", "DisplacementGraphMemory"]
 
@@ -36,6 +33,11 @@ logger = logging.getLogger(__name__)
 class DisplacementGraphLM(GraphLM):
     """Learning module that uses displacement stored in graphs to recognize objects."""
 
+    first_displacement_len: float | None
+    previous_normal: npt.NDArray[np.float64] | None
+
+    _matcher: Matcher[DisplacementHypotheses]
+
     def __init__(
         self,
         k=None,
@@ -43,7 +45,9 @@ class DisplacementGraphLM(GraphLM):
         tolerance=0.001,
         use_relative_len=False,
         graph_delta_thresholds=None,
-    ):
+        matcher_class: type[Matcher[DisplacementHypotheses]] = DisplacementMatcher,
+        matcher_args: dict[str, Any] | None = None,
+    ) -> None:
         """Initialize Learning Module.
 
         Args:
@@ -60,6 +64,8 @@ class DisplacementGraphLM(GraphLM):
                 of 0.001 (determined in remove_close_points). Can also specify
                 thresholds based on e.g. surface normal angle difference, or principal
                 curvature magnitude difference.
+            matcher_class: The type of matcher to associate with the LM.
+            matcher_args: Dictionary of configuration parameters for the matcher.
         """
         super().__init__()
         self.graph_memory = DisplacementGraphMemory(
@@ -71,6 +77,17 @@ class DisplacementGraphLM(GraphLM):
         self.match_attribute = match_attribute
         self.tolerance = tolerance
         self.use_relative_len = use_relative_len
+        # Every Matcher gets at least the following arguments because they are either
+        # constructed or edited in the constructor, or they are shared with the
+        # learning module.
+        # TODO: Initialize with Hydra instead and pass in the Matcher
+        matcher_args = dict(matcher_args) if matcher_args is not None else {}
+        matcher_args.update(
+            match_attribute=match_attribute,
+            tolerance=tolerance,
+            use_relative_len=use_relative_len,
+        )
+        self._matcher = matcher_class(**matcher_args)
 
     def init_from_ltm(self) -> None:
         (
@@ -79,8 +96,9 @@ class DisplacementGraphLM(GraphLM):
             self.next_possible_paths,
             self.scale_factors,
         ) = self.graph_memory.get_initial_hypotheses()
+        self.first_displacement_len = None
+        self.previous_normal = None
 
-    # ------------------ Getters & Setters ---------------------
     def get_unique_pose_if_available(self, object_id):
         """Compute (location, rotation, scale) of object.
 
@@ -114,9 +132,7 @@ class DisplacementGraphLM(GraphLM):
                 ]
             )
             r_euler, _, r = self.get_object_rotation(
-                sensed_displacements=np.array(
-                    self.buffer.displacements["displacement"][1:]
-                ),
+                sensed_displacements=np.array(self.buffer.displacements[1:]),
                 model_displacements=model_displacements,
                 get_reverse_r=False,
             )
@@ -181,269 +197,26 @@ class DisplacementGraphLM(GraphLM):
         """
         return np.linalg.norm(sensed_displacement) / np.linalg.norm(model_displacement)
 
-    # ------------------ Logging & Saving ----------------------
-
-    # ======================= Private ==========================
-
-    # ------------------- Main Algorithm -----------------------
-    def _compute_possible_matches(
-        self, ctx: RuntimeContext, observation, first_movement_detected=True
-    ):
-        """Use the current observation to narrow down the possible matches.
-
-        This is framed as a prediction problem. We take the current observation
-        as a query and try to predict whether after the displacement we will still be
-        on the object. In a next step we could also predict the feature that we sense
-        next. The prediction is then compared with the actual observation (currently
-        just whether we sensed on_object or not). If there is a prediction error, then
-        we remove the object from the possible matches.
-
-        Args:
-            ctx: The runtime context.
-            observation: The current observation.
-            first_movement_detected: Whether the agent has moved yet. False on the first
-                step.
-        """
-        if not first_movement_detected:
-            return
-        if self.match_attribute == "displacement":
-            query = self.buffer.current_displacement()
-        elif self.match_attribute == "PPF":
-            query = self.buffer.current_ppf()
-        else:
-            logger.error("match_attribute not defined")
-
-        # This is just whether we are on the object or not here.
-        target = self._select_features_to_use(observation)
-
-        if self.match_attribute == "PPF" and self.use_relative_len:
-            query[0] = query[0] / self.buffer.first_displacement_len()
-
-        logger.debug(f"query: {query}")
-
-        self._update_possible_matches(ctx, query=query, target=target)
-
-    def _update_possible_matches(
-        self,
-        ctx: RuntimeContext,  # noqa: ARG002
-        query,
-        target,
-        threshold=0,
-    ):
-        """Update the list of possible matches.
-
-        This is done by excluding objects that had a prediction
-        error > threshold.
-
-        Args:
-            ctx: The runtime context.
-            query: Incoming displacement.
-            target: Whether we expect to be on the object of not after the given
-                displacement.
-            threshold: How high can the prediction error be for the object to still be
-                considered? With binary predictions this is just 0. With features we may
-                want to adapt this.
-
-        """
-        predictions = self._make_predictions(
-            query=query,
-            use_relative_len=self.use_relative_len,
+    @property
+    def _hypotheses(self) -> DisplacementHypotheses:
+        return DisplacementHypotheses(
+            possible_matches=self.possible_matches,
+            possible_paths=self.possible_paths,
+            next_possible_paths=self.next_possible_paths,
+            scale_factors=self.scale_factors,
+            first_displacement_len=self.first_displacement_len,
+            previous_normal=self.previous_normal,
         )
-        prediction_error = self._get_prediction_error(predictions, target=target)
 
-        for graph_id in prediction_error:
-            if prediction_error[graph_id] > threshold:
-                self.possible_matches.pop(graph_id)
+    @_hypotheses.setter
+    def _hypotheses(self, hypotheses: DisplacementHypotheses) -> None:
+        self.possible_matches = hypotheses.possible_matches
+        self.possible_paths = hypotheses.possible_paths
+        self.next_possible_paths = hypotheses.next_possible_paths
+        self.scale_factors = hypotheses.scale_factors
+        self.first_displacement_len = hypotheses.first_displacement_len
+        self.previous_normal = hypotheses.previous_normal
 
-    def _make_predictions(self, query, use_relative_len) -> dict:
-        """Predict whether we will still be on the object given a displacement.
-
-        Args:
-            query: x,y,z query (where the sensor moved). For
-                _predict_using_displacements this is a displacement vector.
-            ranges: Range in which each element in the displacement can be to be
-                classified as the same.
-            use_relative_len: When matching, use relative displacement lengths instead
-                of absolute. This may help with scale invariance.
-
-        Returns:
-            Binary predictions for each graph in possible_matches whether the object
-            will be at the new location.
-
-        """
-        predictions = {}
-        for graph_id in self.possible_matches:
-            prediction = self._predict_using_displacements(
-                np.array(query), graph_id, use_relative_len
-            )
-            predictions[graph_id] = prediction
-        return predictions
-
-    def _predict_using_displacements(
-        self,
-        displacement,
-        graph_id,
-        use_relative_len,
-    ) -> int:
-        """Predict whether we will still be on the object given a displacement.
-
-        Takes a displacement as input (the last action that was performed) and checks
-        for a specific object in memory whether the displacement could end up on one
-        of its nodes given the current possible nodes after the past series of
-        displacements.
-
-        Args:
-            displacement: 3D displacement vector of the last action. Will be compared to
-                displacements between nodes of a graph.
-            graph_id: id of graph which is used to make predictions.
-            ranges: Range in which each element in the displacement can be to be
-                classified as the same.
-                -> how exact do they need to match?
-            use_relative_len: When matching, use relative displacement lengths instead
-                of absolute. This may help with scale invariance.
-
-        Returns:
-            Whether the displacement is on the object. 0 if not, 1 if it is.
-        """
-        # TODO: Due to the use of node IDs as path start IDs, it's a bit tricky to use
-        # multiple input channels, and I am not sure if it is worth the time investment
-        # at the moment since we don't actively use this LM. So for now we just take
-        # the first input channel here.
-        first_input_channel = next(iter(self.possible_matches[graph_id]))
-        displacement_plus_tolerance = np.stack(
-            [displacement - self.tolerance, displacement + self.tolerance],
-            axis=1,
-        )
-        self.possible_paths[graph_id] = self.next_possible_paths[graph_id]
-        # possible_next_nodes = []
-        new_possible_paths = []
-        current_possible_paths = []
-        path_scale_factors = []
-        # for node in self.possible_nodes[graph_id]:
-        for path_id, path in enumerate(self.possible_paths[graph_id]):
-            previous_node = path[-2]
-            current_node = path[-1]
-
-            edge_id = self.possible_matches[graph_id][
-                first_input_channel
-            ].edge_index_between(
-                previous_node,
-                current_node,
-            )
-            node_displacement = (
-                self.possible_matches[graph_id][first_input_channel]
-                .edge_attr[edge_id]
-                .copy()
-            )
-
-            if use_relative_len:
-                node_displacement[0] = (
-                    node_displacement[0] / self.scale_factors[graph_id][path_id]
-                )
-
-            if is_in_ranges(node_displacement, displacement_plus_tolerance):
-                current_possible_paths.append(path)
-                edges_of_node = np.where(
-                    self.possible_matches[graph_id][first_input_channel].edge_index[0]
-                    == current_node
-                )[0]
-                next_nodes = self.possible_matches[graph_id][
-                    first_input_channel
-                ].edge_index[1][edges_of_node]
-
-                for next_node in next_nodes:
-                    new_possible_paths.append(np.append(path, int(next_node)))
-                    path_scale_factors.append(self.scale_factors[graph_id][path_id])
-
-        self.possible_paths[graph_id] = current_possible_paths
-        self.next_possible_paths[graph_id] = new_possible_paths
-        self.scale_factors[graph_id] = path_scale_factors
-        # logger.info(
-        #     "possible paths for "
-        #     + graph_id
-        #     + ": "
-        #     + str(self.possible_paths[graph_id])
-        # )
-        # logger.info(
-        #     "next possible paths for "
-        #     + graph_id
-        #     + ": "
-        #     + str(self.next_possible_paths[graph_id])
-        # )
-
-        if len(self.possible_paths[graph_id]) == 0:
-            return 0
-
-        return 1
-
-    def _get_prediction_error(self, predictions, target):
-        """Calculate the prediction error (binary if not using features).
-
-        Args:
-            predictions: A binary prediction on the objects morphology (object
-                there or not) per graph.
-            target: The actual sensation at the new location (also binary)
-
-        Returns:
-            Binary prediction error for each graph: int(target != prediction)
-        """
-        prediction_error = {}
-        for graph_id in predictions:
-            prediction_error[graph_id] = int(target != predictions[graph_id])
-        return prediction_error
-
-    # ------------------------ Helper --------------------------
-    def _add_displacements(self, percepts: list[Message]) -> list[Message]:
-        """Add displacements to the current percept.
-
-        The percept consists of features at a location. To get the displacement we
-        have to look at the previous percept stored in the buffer.
-
-        TODO: Should we move this and a (short-term) buffer to the sensor module?
-
-        Returns:
-            The percepts with displacements added.
-        """
-        displacement = np.zeros(3)
-        ppf = np.zeros(4)
-        # TODO S: calculate displacements for each separately (mostly for rotation disp)
-        sm_percepts = [p for p in percepts if p.is_from_sm()]
-        percept_to_use = sm_percepts[0]
-
-        if len(self.buffer) > 0:
-            # TODO S: Make sure result of current_location() and get_current_pose()
-            # is on object (should always be atm).
-            current_location = location_mean(sm_percepts)
-            assert current_location is not None, (
-                "Should have at least one sensor module percept with location"
-            )
-            displacement = current_location - self.buffer.last_location
-
-            ppf = point_pair_features(
-                self.buffer.last_location,
-                current_location,
-                self.buffer.get_current_pose(input_channel=percept_to_use.sender_id)[1],
-                percept_to_use.surface_normal(),
-            )
-        for p in percepts:
-            p.set_displacement(displacement=displacement, ppf=ppf)
-        return percepts
-
-    def _select_features_to_use(self, states) -> int:
-        """Extract on_object from observed features to use as target.
-
-        Returns:
-            Whether we are on the object or not as integer.
-        """
-        morph_features = states[0].morphological_features
-        # TODO S: decide if we want to store on_object in state
-        if "on_object" in morph_features:
-            on_object = morph_features["on_object"]
-        else:
-            on_object = 1
-        return int(on_object)
-
-    # ----------------------- Logging --------------------------
     def _add_detailed_stats(self, stats):
         stats["possible_paths"] = self.get_possible_paths()
         return stats
