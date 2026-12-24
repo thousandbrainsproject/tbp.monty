@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
 from typing import Any, Self, cast
@@ -22,7 +21,6 @@ from tbp.monty import telemetry
 from tbp.monty.frameworks.models import graph_matching
 from tbp.monty.frameworks.models.abstract_monty_classes import LearningModule
 from tbp.monty.frameworks.models.graph_matching import GraphLM
-from tbp.monty.telemetry.formatters import JsonFormatter
 from tbp.monty.telemetry.learning_modules.models.base import (
     LMStateBundle,
     LMStateUpdate,
