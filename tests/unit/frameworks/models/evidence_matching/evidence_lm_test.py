@@ -790,6 +790,40 @@ class EvidenceLMTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
+    def test_receive_raises_errors_from_evidence_update_threads(self) -> None:
+        graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
+        graph_lm.use_multithreading = True
+        graph_lm.mode = ExperimentMode.EVAL
+        graph_lm.reset_stm()
+        graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
+        graph_lm.receive(self.ctx, [self.fake_obs_learn[0]], [], [], [])
+
+        with (
+            patch.object(
+                graph_lm, "_update_evidence", side_effect=RuntimeError("thread error")
+            ),
+            self.assertRaisesRegex(RuntimeError, "thread error"),
+        ):
+            graph_lm.receive(self.ctx, [self.fake_obs_learn[1]], [], [], [])
+
+    def test_receive_votes_raises_errors_from_vote_update_threads(self) -> None:
+        graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
+        graph_lm.use_multithreading = True
+        graph_lm.mode = ExperimentMode.EVAL
+        graph_lm.reset_stm()
+        graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
+        graph_lm.receive(self.ctx, [self.fake_obs_learn[0]], [], [], [])
+
+        with (
+            patch.object(
+                graph_lm,
+                "_update_evidence_with_vote",
+                side_effect=RuntimeError("thread error"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "thread error"),
+        ):
+            graph_lm.receive_votes({"new_object0": [self.fake_obs_learn[0]]})
+
 
 MAX_MATCH_DISTANCE = 0.01
 TERMINAL_STATES = [None, "match", "no_match", "time_out", "pose_time_out"]
