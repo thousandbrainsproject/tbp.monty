@@ -662,7 +662,7 @@ class EvidenceGraphLM(GraphLM):
     ) -> None:
         """Apply the update function to each object in the given graph IDs.
 
-        Multithreading is used if enabled and there are multiple graph IDs to update.
+        Multithreading is used if enabled.
 
         Args:
             update: A callable that takes a graph ID and performs an update.
