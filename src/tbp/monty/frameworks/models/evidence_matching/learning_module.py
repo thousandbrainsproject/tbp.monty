@@ -674,7 +674,7 @@ class EvidenceGraphLM(GraphLM):
             return
 
         with ThreadPoolExecutor(max_workers=len(graph_ids)) as executor:
-            # Consuming the results is what re-raises exceptions from the threads.
+            # Consuming the the iterator from map re-raises any errors.
             list(executor.map(update, graph_ids))
 
     def _get_current_mlh(self):
