@@ -23,7 +23,6 @@ from scipy.spatial import KDTree
 
 from tbp.monty.cmp import AttentionRegion, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
     EvidenceGraphMemory,
@@ -569,44 +568,6 @@ class EvidenceGraphLM(GraphLM):
         )
 
     # ------------------ Getters & Setters ---------------------
-    def set_detected_object(self, terminal_state):
-        """Set the current graph ID.
-
-        If we didn't recognize the object this will be new_object{n} where n is
-        len(graph_memory) + 1. Otherwise it is the id of the graph that we recognized.
-        If we timed out it is None and we will not update the graph memory.
-        """
-        self.terminal_state = terminal_state
-        logger.debug(f"terminal state: {terminal_state}")
-        if terminal_state is None:  # at beginning of episode
-            graph_id = None
-        elif (terminal_state == "no_match") or len(self.get_possible_matches()) == 0:
-            if terminal_state in {"time_out", "pose_time_out"}:
-                # If we have multiple LMs some of them might reach time out but with
-                # no possible matches. In this case we don't want to add a new graph
-                # to their memory.
-                graph_id = None
-            else:
-                graph_id = "new_object" + str(len(self.graph_memory))
-
-        elif terminal_state == "match":
-            graph_id = self.get_possible_matches()[0]
-        # If we are evaluating and reach a time out, we set the object to the
-        # most likely hypothesis (if evidence for it is above object_evidence_threshold)
-        elif self.mode is ExperimentMode.EVAL and terminal_state in {
-            "time_out",
-            "pose_time_out",
-        }:
-            mlh = self._get_current_mlh()
-            if "evidence" in mlh and (mlh["evidence"] > self.object_evidence_threshold):
-                # Use most likely hypothesis
-                graph_id = mlh["graph_id"]
-            else:
-                graph_id = None
-        else:
-            graph_id = None
-        self.detected_object = graph_id
-
     def get_unique_pose_if_available(self, object_id):
         """Get the most likely pose of an object if narrowed down.
 
