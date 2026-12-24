@@ -160,7 +160,7 @@ class DisplacementMatcher(Matcher[DisplacementHypotheses]):
         target = bool(percept.get_on_object())
         for graph_id in hypotheses.possible_matches:
             prediction = self._predict_using_displacements(query, graph_id, updated)
-            if prediction is target:
+            if prediction != target:
                 updated.possible_matches.pop(graph_id)
 
         return MatchResult(updated, list(updated.possible_matches))

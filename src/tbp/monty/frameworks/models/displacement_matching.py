@@ -21,6 +21,7 @@ from tbp.monty.geometry import Rotation
 from tbp.monty.learning_modules.matcher import Matcher
 from tbp.monty.learning_modules.matchers.displacement import (
     DisplacementHypotheses,
+    DisplacementMatchAttribute,
     DisplacementMatcher,
 )
 from tbp.monty.memento import Memento
@@ -83,7 +84,11 @@ class DisplacementGraphLM(GraphLM):
         # TODO: Initialize with Hydra instead and pass in the Matcher
         matcher_args = dict(matcher_args) if matcher_args is not None else {}
         matcher_args.update(
-            match_attribute=match_attribute,
+            match_attribute=(
+                None
+                if match_attribute is None
+                else DisplacementMatchAttribute(match_attribute)
+            ),
             tolerance=tolerance,
             use_relative_len=use_relative_len,
         )
