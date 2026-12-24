@@ -601,14 +601,16 @@ class GraphLM(LearningModule):
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         self.mode = mode
 
-    def set_detected_object(self, terminal_state):
+    def set_detected_object(
+        self, terminal_state: Literal["match", "no_match"] | None
+    ) -> None:
         """Set the current graph ID.
 
         If we didn't recognize the object this will be new_object{n} where n is
         len(graph_memory) + 1. Otherwise it is the id of the graph that we recognized.
-        If we timed out it is None and we will not update the graph memory.
         """
         self.terminal_state = terminal_state
+        logger.debug(f"terminal state: {terminal_state}")
         if terminal_state is None:  # at beginning of episode
             graph_id = None
         elif (terminal_state == "no_match") or len(self.get_possible_matches()) == 0:
@@ -741,7 +743,7 @@ class GraphLM(LearningModule):
     # ------------------ Logging & Saving ----------------------
 
     def set_individual_ts(
-        self, terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"]
+        self, terminal_state: Literal["match", "no_match"] | None
     ) -> None:
         logger.info(
             f"Setting terminal state of {self.learning_module_id} to {terminal_state}"
