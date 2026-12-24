@@ -14,7 +14,8 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -408,31 +409,12 @@ class EvidenceGraphLM(GraphLM):
         if (vote_data is not None) and (
             self.buffer.get_num_observations_on_object() > 0
         ):
-            thread_list = []
-            for graph_id in self.get_all_known_object_ids():
-                if graph_id in vote_data:
-                    if self.use_multithreading:
-                        t = threading.Thread(
-                            target=self._update_evidence_with_vote,
-                            args=(
-                                vote_data[graph_id],
-                                graph_id,
-                            ),
-                        )
-                        thread_list.append(t)
-                    else:  # This can be useful for debugging.
-                        self._update_evidence_with_vote(
-                            vote_data[graph_id],
-                            graph_id,
-                        )
-            if self.use_multithreading:
-                for thread in thread_list:
-                    # start executing _update_evidence in each thread.
-                    thread.start()
-                for thread in thread_list:
-                    # call this to prevent main thread from continuing in code
-                    # before all evidences are updated.
-                    thread.join()
+            self._for_each_object(
+                lambda graph_id: self._update_evidence_with_vote(
+                    vote_data[graph_id], graph_id
+                ),
+                [g for g in self.get_all_known_object_ids() if g in vote_data],
+            )
             logger.debug("Updating possible matches after vote")
             self.possible_matches = self._threshold_possible_matches()
             self.current_mlh = self._calculate_most_likely_hypothesis()
@@ -676,6 +658,26 @@ class EvidenceGraphLM(GraphLM):
         self._hypotheses[object_id].possible[:] = False
         return None
 
+    def _for_each_object(
+        self, update: Callable[[str], None], graph_ids: Sequence[str]
+    ) -> None:
+        """Apply the update function to each object in the given graph IDs.
+
+        Multithreading is used if enabled and there are multiple graph IDs to update.
+
+        Args:
+            update: A callable that takes a graph ID and performs an update.
+            graph_ids: A sequence of graph IDs to update.
+        """
+        if not self.use_multithreading or not graph_ids:
+            for graph_id in graph_ids:
+                update(graph_id)
+            return
+
+        with ThreadPoolExecutor(max_workers=len(graph_ids)) as executor:
+            # Consuming the results is what re-raises exceptions from the threads.
+            list(executor.map(update, graph_ids))
+
     def _get_current_mlh(self):
         """Return the current most likely hypothesis of the learning module.
 
@@ -844,31 +846,13 @@ class EvidenceGraphLM(GraphLM):
         self,
         ctx: RuntimeContext,  # noqa: ARG002
         query,
-    ):
+    ) -> None:
         """Update evidence for each hypothesis instead of removing them."""
         with self.hypotheses_updater:
-            thread_list = []
-            for graph_id in self.get_all_known_object_ids():
-                if self.use_multithreading:
-                    # assign separate thread on same CPU to each objects update.
-                    # Since the updates of different objects are independent of
-                    # each other we can do this.
-                    t = threading.Thread(
-                        target=self._update_evidence,
-                        args=(query[0], query[1], graph_id),
-                    )
-                    thread_list.append(t)
-                else:  # This can be useful for debugging.
-                    self._update_evidence(query[0], query[1], graph_id)
-            if self.use_multithreading:
-                # TODO: deal with keyboard interrupt
-                for thread in thread_list:
-                    # start executing _update_evidence in each thread.
-                    thread.start()
-                for thread in thread_list:
-                    # call this to prevent main thread from continuing in code
-                    # before all evidences are updated.
-                    thread.join()
+            self._for_each_object(
+                lambda graph_id: self._update_evidence(query[0], query[1], graph_id),
+                self.get_all_known_object_ids(),
+            )
             # NOTE: would not need to do this if we are still voting
             # Call this update in the step method?
             self.possible_matches = self._threshold_possible_matches()
