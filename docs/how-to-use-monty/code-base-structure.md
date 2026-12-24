@@ -12,12 +12,16 @@ The basic repository structure looks as follows:
 |-- docs/                       # Source files for documentation
 |-- rfcs/                       # Merged RFCs
 |-- src/tbp/monty/
+|   |-- attention/              # Attention system
 |   |-- conf/                   # Monty configurations
 |   |   |-- constants/          # Constants used in configurations
 |   |   |-- env_interface/      # Configurations for environment interfaces
 |   |   |-- environment/        # Configurations for environments
 |   |   |-- experiment/         # Configurations for experiments
+|   |   |-- hydra/              # Configurations for hydra itself
 |   |   |-- logging/            # Configurations for logging
+|   |   |-- telemetry/          # Configurations for telemetry
+|   |   |-- termination/        # Configurations for experiment recognition strategies
 |   |   `-- monty/              # Configurations for Monty and its internals
 |   |-- experiment/             # Intended future home of all experiment code
 |   |-- frameworks/
@@ -28,6 +32,7 @@ The basic repository structure looks as follows:
 |   |   |-- loggers
 |   |   |-- models              # LMs, SMs, motor system, & CMP
 |   |   `-- utils
+|   |-- sensor_modules/         # SensorModule implementations
 |   |-- simulators/
 |   |   `-- mujoco/             # MuJoCo simulator code
 |   |-- cmp.py                  # Cortical Message Protocol code
