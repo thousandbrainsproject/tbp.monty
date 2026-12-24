@@ -225,7 +225,7 @@ class NoResetEvidenceGraphLM(TheoreticalLimitLMLoggingMixin, EvidenceGraphLM):
             displacement = np.zeros(3)
 
         for p in percepts:
-            p.set_displacement(displacement)
+            p.displacement = displacement
         self.last_location = current_location.copy()
         self.buffer.last_location = current_location.copy()
         return percepts

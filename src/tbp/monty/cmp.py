@@ -85,6 +85,8 @@ class Message:
             this is False (e.g. so the motor system can use them).
     """
 
+    displacement: npt.NDArray[np.float64] | None
+
     def __init__(
         self,
         # TODO: Consider changing to VectorXYZ
@@ -176,17 +178,6 @@ class Message:
                     )
                 case _:
                     raise TypeError(f"Cannot transform {type(pose_vectors).__name__}")
-
-    def set_displacement(self, displacement, ppf=None):
-        """Add displacement (represented as dict) to message.
-
-        TODO S: Add this to message or in another place?
-        """
-        self.displacement = {
-            "displacement": displacement,
-        }
-        if ppf is not None:
-            self.displacement["ppf"] = ppf
 
     def get_feature_by_name(self, feature_name):
         if feature_name in self.morphological_features:

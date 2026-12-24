@@ -90,7 +90,7 @@ def create_mock_message(
     # For these tests focused on location/feature padding, we skip displacements.
     # displacements are computed and set by the LM's _add_displacements() method
     # before calling buffer.append().
-    msg.displacement = {}
+    msg.displacement = None
     msg.get_on_object = Mock(return_value=on_object)
 
     return msg
@@ -167,7 +167,7 @@ class BufferLocationsTest(unittest.TestCase):
             location=np.array([1.0, 2.0, 3.0]),
             on_object=True,
         )
-        state_a.displacement = {"displacement": disp.copy()}
+        state_a.displacement = disp.copy()
 
         state_b = create_mock_message(
             sender_id="LM_0",
@@ -175,7 +175,7 @@ class BufferLocationsTest(unittest.TestCase):
             location=np.array([1.0, 2.0, 3.0]),
             on_object=True,
         )
-        state_b.displacement = {"displacement": disp.copy()}
+        state_b.displacement = disp.copy()
 
         self.buffer.append([state_a, state_b])
         np.testing.assert_array_almost_equal(self.buffer.current_displacement(), disp)

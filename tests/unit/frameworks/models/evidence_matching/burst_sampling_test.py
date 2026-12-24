@@ -26,10 +26,8 @@ from tbp.monty.frameworks.models.evidence_matching.evidence_slope_tracker import
 from tbp.monty.frameworks.models.evidence_matching.hypotheses import (
     Hypotheses,
 )
-from tbp.monty.frameworks.models.evidence_matching.learning_module import (
-    InvalidEvidenceThresholdConfig,
-)
 from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
+from tbp.monty.learning_modules.matchers.evidence import InvalidEvidenceThresholdConfig
 from tests.matchers import ArrayEqual
 from tests.strategies import sentinels
 from tests.strategies.geometry import orientation_matrix, surface_pose_vectors

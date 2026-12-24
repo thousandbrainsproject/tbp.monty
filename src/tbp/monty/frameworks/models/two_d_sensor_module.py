@@ -308,7 +308,7 @@ class TwoDSensorModule(SensorModule):
             The updated state with 2D position and displacement.
         """
         if not observed_state.get_on_object():
-            observed_state.set_displacement(np.zeros(3))
+            observed_state.displacement = np.zeros(3)
             return observed_state
 
         current_3d_location = observed_state.location.copy()
@@ -327,7 +327,7 @@ class TwoDSensorModule(SensorModule):
 
         if np.linalg.norm(d_tan) < DEFAULT_TOLERANCE:
             self._previous_3d_location = current_3d_location
-            observed_state.set_displacement(np.zeros(3))
+            observed_state.displacement = np.zeros(3)
             observed_state.location = np.array(
                 # See previous comment on setting z = 0.
                 [
@@ -357,7 +357,7 @@ class TwoDSensorModule(SensorModule):
 
         self._previous_2d_location += [du, dv]
         self._previous_3d_location = current_3d_location
-        observed_state.set_displacement(np.array([du, dv, 0.0]))
+        observed_state.displacement = np.array([du, dv, 0.0])
         observed_state.location = np.array(
             [
                 self._previous_2d_location[0],

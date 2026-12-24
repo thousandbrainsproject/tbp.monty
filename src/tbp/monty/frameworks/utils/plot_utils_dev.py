@@ -611,9 +611,7 @@ def plot_evidence_at_step(
     loc = np.array([0, 0, 0])
     ax.scatter(0, 0, 0, c="red", s=10)
     if step > 0:
-        for disp in lm_stats["displacements"][input_feature_channel]["displacement"][
-            : step + 1
-        ]:
+        for disp in lm_stats["displacements"][: step + 1]:
             next_loc = loc + disp
             ax.plot(
                 [loc[0], next_loc[0]],

@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
-import time
 from collections.abc import Collection
 from typing import Any
 
@@ -43,84 +42,14 @@ from tbp.monty.frameworks.utils.graph_matching_utils import (
     get_scaled_evidences,
 )
 from tbp.monty.geometry import OrientationMatrix, Rotation
+from tbp.monty.learning_modules.matcher import Matcher, MatchResult
+from tbp.monty.learning_modules.matchers.evidence import (
+    EvidenceMatcher,
+    evidence_for_each_graph,
+    threshold_possible_matches,
+)
 
-__all__ = ["EvidenceGraphLM", "InvalidEvidenceThresholdConfig"]
-
-
-class InvalidEvidenceThresholdConfig(ValueError):
-    """Raised when the evidence update threshold is invalid."""
-
-    pass
-
-
-def evidence_update_threshold(
-    evidence_threshold_config: float | str,
-    x_percent_threshold: float | str,
-    max_global_evidence: float,
-    evidence_all_channels: np.ndarray,
-) -> float:
-    """Determine how much evidence a hypothesis should have to be updated.
-
-    Args:
-        evidence_threshold_config: The heuristic for deciding which
-            hypotheses should be updated.
-        x_percent_threshold: The x_percent value to use for deciding
-            on the `evidence_update_threshold` when the `x_percent_threshold` is
-            used as a heuristic.
-        max_global_evidence: Highest evidence of all hypotheses (i.e.,
-            current mlh evidence),
-        evidence_all_channels: Evidence values for all hypotheses.
-
-    Returns:
-        The evidence update threshold.
-
-    Note:
-        The logic of `evidence_threshold_config="all"` can be optimized by
-        bypassing the `np.min` function here and bypassing the indexing of
-        `np.where` function in the displacer. We want to update all the existing
-        hypotheses, therefore there is no need to find the specific indices for
-        them in the hypotheses space.
-
-    Raises:
-        InvalidEvidenceThresholdConfig: If `evidence_threshold_config` is
-            not in the allowed values
-    """
-    # Return 0 for the threshold if there are no evidence scores
-    if evidence_all_channels.size == 0:
-        return 0.0
-
-    if isinstance(evidence_threshold_config, (int, float)):
-        return evidence_threshold_config
-
-    if evidence_threshold_config == "mean":
-        return np.mean(evidence_all_channels)
-
-    if evidence_threshold_config == "median":
-        return np.median(evidence_all_channels)
-
-    if isinstance(
-        evidence_threshold_config, str
-    ) and evidence_threshold_config.endswith("%"):
-        percentage_str = evidence_threshold_config.strip("%")
-        percentage = float(percentage_str)
-        assert percentage >= 0 and percentage <= 100, (
-            "Percentage must be between 0 and 100"
-        )
-        x_percent_of_max = max_global_evidence * (percentage / 100)
-        return max_global_evidence - x_percent_of_max
-
-    if evidence_threshold_config == "x_percent_threshold":
-        x_percent_of_max = max_global_evidence / 100 * float(x_percent_threshold)
-        return max_global_evidence - x_percent_of_max
-
-    if evidence_threshold_config == "all":
-        return np.min(evidence_all_channels)
-
-    raise InvalidEvidenceThresholdConfig(
-        "evidence_threshold_config not in "
-        "[int, float, '[int]%', 'mean', "
-        "'median', 'all', 'x_percent_threshold']"
-    )
+__all__ = ["EvidenceGraphLM"]
 
 
 logger = logging.getLogger(__name__)
@@ -212,6 +141,8 @@ class EvidenceGraphLM(GraphLM):
             LM.
         hypotheses_updater_args: Dictionary of configuration parameters for the
             hypotheses updater.
+        matcher_class: The type of matcher to associate with the LM.
+        matcher_args: Dictionary of configuration parameters for the matcher.
 
     Debugging Attributes:
         use_multithreading: Whether to calculate evidence updates for different
@@ -252,6 +183,8 @@ class EvidenceGraphLM(GraphLM):
         gsg: EvidenceGoalGenerator | None = None,
         hypotheses_updater_class: type[HypothesesUpdater] = DefaultHypothesesUpdater,
         hypotheses_updater_args: dict[str, Any] | None = None,
+        matcher_class: type[Matcher[dict[str, Hypotheses]]] = EvidenceMatcher,
+        matcher_args: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(initialize_base_modules=False)
         # --- LM components ---
@@ -313,6 +246,21 @@ class EvidenceGraphLM(GraphLM):
         )
         self.hypotheses_updater = hypotheses_updater_class(**hypotheses_updater_args)
         self.hypotheses_updater_telemetry: HypothesesUpdaterTelemetry = {}
+
+        # Every Matcher gets at least the following arguments because they are either
+        # constructed or edited in the constructor, or they are shared with the
+        # learning module.
+        # TODO: Initialize using Hydra and pass in a constructed Matcher
+        matcher_args = dict(matcher_args) if matcher_args is not None else {}
+        matcher_args.update(
+            evidence_threshold_config=self.evidence_threshold_config,
+            graph_memory=self.graph_memory,
+            hypotheses_updater=self.hypotheses_updater,
+            tolerances=self.tolerances,
+            use_multithreading=self.use_multithreading,
+            x_percent_threshold=self.x_percent_threshold,
+        )
+        self._matcher = matcher_class(**matcher_args)
 
         # TODO: make this part of `__init__()` after `reset_stm()` is removed.
         self._init_EvidenceGraphLM()
@@ -810,19 +758,9 @@ class EvidenceGraphLM(GraphLM):
             maximum hypotheses evidence on each of them. When no graph has any
             hypotheses yet, returns `(["patch_off_object"], [0])`.
         """
-        graph_ids = self.get_all_known_object_ids()
-        if not graph_ids or graph_ids[0] not in self._hypotheses:
-            return ["patch_off_object"], np.array([0])
-
-        available_graph_ids = []
-        available_graph_evidences = []
-        for graph_id in graph_ids:
-            evidence = self._hypotheses[graph_id].evidence
-            if len(evidence):
-                available_graph_ids.append(graph_id)
-                available_graph_evidences.append(np.max(evidence))
-
-        return available_graph_ids, np.array(available_graph_evidences)
+        return evidence_for_each_graph(
+            self.get_all_known_object_ids(), self._hypotheses
+        )
 
     # ------------------ Logging & Saving ----------------------
     def collect_stats_to_save(self):
@@ -840,103 +778,14 @@ class EvidenceGraphLM(GraphLM):
             stats = self._add_detailed_stats(stats)
         return stats
 
-    def _update_possible_matches(
-        self,
-        ctx: RuntimeContext,  # noqa: ARG002
-        query,
-    ):
-        """Update evidence for each hypothesis instead of removing them."""
-        with self.hypotheses_updater:
-            thread_list = []
-            for graph_id in self.get_all_known_object_ids():
-                if self.use_multithreading:
-                    # assign separate thread on same CPU to each objects update.
-                    # Since the updates of different objects are independent of
-                    # each other we can do this.
-                    t = threading.Thread(
-                        target=self._update_evidence,
-                        args=(query[0], query[1], graph_id),
-                    )
-                    thread_list.append(t)
-                else:  # This can be useful for debugging.
-                    self._update_evidence(query[0], query[1], graph_id)
-            if self.use_multithreading:
-                # TODO: deal with keyboard interrupt
-                for thread in thread_list:
-                    # start executing _update_evidence in each thread.
-                    thread.start()
-                for thread in thread_list:
-                    # call this to prevent main thread from continuing in code
-                    # before all evidences are updated.
-                    thread.join()
-            # NOTE: would not need to do this if we are still voting
-            # Call this update in the step method?
-            self.possible_matches = self._threshold_possible_matches()
-            self.previous_mlh = self.current_mlh
-            self.current_mlh = self._calculate_most_likely_hypothesis()
-
-    def _update_evidence(
-        self,
-        features: dict,
-        displacement: npt.NDArray[np.float64] | None,
-        graph_id: str,
-    ) -> None:
-        """Update evidence based on sensor displacement and sensed features.
-
-        Updates existing hypothesis space or initializes a new hypothesis space
-        if one does not exist (i.e., at the beginning of the episode). Updating the
-        hypothesis space includes displacing the hypotheses possible locations, as well
-        as updating their evidence scores. This process is repeated for each input
-        channel in the graph.
-
-        Args:
-            features: input features
-            displacement: LM displacement between the current and previous input.
-            graph_id: identifier of the graph being updated
-        """
-        start_time = time.time()
-
-        # Initialize empty hypothesis space on first call for this graph
-        if graph_id not in self._hypotheses:
-            self._hypotheses[graph_id] = Hypotheses.empty()
-
-        # Calculate the evidence_update_threshold
-        update_threshold = evidence_update_threshold(
-            self.evidence_threshold_config,
-            self.x_percent_threshold,
-            max_global_evidence=self.current_mlh["evidence"],
-            evidence_all_channels=self._hypotheses[graph_id].evidence,
-        )
-
-        displaced_hypotheses = self.hypotheses_updater.displace_hypotheses(
-            self._hypotheses[graph_id], displacement, graph_id
-        )
-        hypotheses_update, hypotheses_update_telemetry = (
-            self.hypotheses_updater.update_evidence(
-                hypotheses=displaced_hypotheses,
-                features=features,
-                graph_id=graph_id,
-                evidence_update_threshold=update_threshold,
-            )
-        )
-
-        if hypotheses_update_telemetry is not None:
-            self.hypotheses_updater_telemetry[graph_id] = hypotheses_update_telemetry
-
-        if hypotheses_update is not None:
-            self._hypotheses[graph_id] = hypotheses_update
-
-        end_time = time.time()
-
-        logger_msg = (
-            f"evidence update for {graph_id} took "
-            f"{np.round(end_time - start_time, 2)} seconds."
-        )
-        graph_evidence = self._hypotheses[graph_id].evidence
-        if len(graph_evidence):
-            assert not np.isnan(np.max(graph_evidence)), "evidence contains NaN."
-            logger_msg += f" New max evidence: {np.round(np.max(graph_evidence), 3)}"
-        logger.debug(logger_msg)
+    def _store_match_result(self, result: MatchResult[dict[str, Hypotheses]]) -> None:
+        self._hypotheses = result.hypotheses
+        self.possible_matches = result.possible_matches  # type: ignore[assignment]
+        self.hypotheses_updater_telemetry.update(result.telemetry)
+        # NOTE: would not need to do this if we are still voting
+        # Call this update in the step method?
+        self.previous_mlh = self.current_mlh
+        self.current_mlh = self._calculate_most_likely_hypothesis()
 
     def _update_evidence_with_vote(self, votes: list[Message], graph_id):
         """Use incoming votes to update all hypotheses."""
@@ -1203,46 +1052,12 @@ class EvidenceGraphLM(GraphLM):
         Returns:
             The possible matches.
         """
-        if len(self.graph_memory) == 0:
-            logger.info("no objects in memory yet.")
-            return []
-
-        graph_ids, graph_evidences = self.evidence_for_each_graph()
-
-        if len(graph_ids) == 0:
-            logger.info("All hypothesis spaces are empty. No possible matches.")
-            return []
-
-        # median_ge = np.median(graph_evidences)
-        mean_ge = np.mean(graph_evidences)
-        max_ge = np.max(graph_evidences)
-        std_ge = np.std(graph_evidences)
-
-        if (std_ge > 0.1) or (max_ge < 0):
-            # If all evidences are below 0, return no possible objects
-            # th = max_ge - std_ge if max_ge > 0 else 0
-            x_percent_of_max = (
-                max_ge / 100 * self.x_percent_threshold * x_percent_scale_factor
-            )
-            th = max_ge - x_percent_of_max if max_ge > 0 else 0
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge > th]
-            logger.debug(f"evidences for each object: {graph_evidences}")
-            logger.debug(
-                f"mean evidence: {np.round(mean_ge, 3)}, std: {np.round(std_ge, 3)}"
-                f" -> th={th}"
-            )
-        elif len(self.graph_memory) == 1:
-            # Making it a bit more explicit what happens if we only have one graph
-            # in memory. In this case we basically recognize the object if the evidence
-            # is > object_evidence_threshold and we have resolved a pose.
-            # NOTE: This may not be the best way to handle this and can cause problems
-            # when learning from scratch.
-            # TODO: Figure out a better way to deal with incomplete and few objects in
-            # memory
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge >= 0]
-        else:  # objects are about equally likely
-            pm = graph_ids
-        return pm
+        return threshold_possible_matches(
+            self.get_all_known_object_ids(),
+            self._hypotheses,
+            self.x_percent_threshold,
+            x_percent_scale_factor,
+        )
 
     def _get_mlh_dict_from_id(self, graph_id, mlh_id):
         """Return dict with mlh information for given graph_id and mlh_id.
