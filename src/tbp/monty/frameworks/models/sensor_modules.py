@@ -36,10 +36,11 @@ from tbp.monty.frameworks.utils.sensor_processing import (
     surface_normal_total_least_squares,
 )
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    TangentFrame,
     get_angle,
     rotate_pose_vectors,
 )
-from tbp.monty.geometry import Rotation, SurfaceNormal, SurfacePoseVectors
+from tbp.monty.geometry import Rotation, SurfacePoseVectors
 from tbp.monty.memento import Memento
 from tbp.monty.observations import SensorObservation
 
@@ -293,28 +294,24 @@ class ObservationProcessor:
             else None
         )
 
-        pose_vectors: SurfacePoseVectors | SurfaceNormal
         if curvatures is None:
-            # Motor policies still read the surface normal, even when it is only a
-            # placeholder.
-            pose_vectors = SurfaceNormal(surface_normal)
+            # Motor policies still read the surface normal. The other two directions
+            # are arbitrary, which pose_fully_defined = False says.
+            tangent_frame = TangentFrame(surface_normal)
+            pc1_direction = tangent_frame.basis_u
+            pc2_direction = tangent_frame.basis_v
             pose_fully_defined = False
         else:
-            pose_vectors = SurfacePoseVectors(
-                np.vstack(
-                    [
-                        surface_normal,
-                        curvatures.pc1_direction,
-                        curvatures.pc2_direction,
-                    ]
-                )
-            )
+            pc1_direction = curvatures.pc1_direction
+            pc2_direction = curvatures.pc2_direction
             # TODO: test using log curvatures instead
             curvature_gap = curvatures.pc1_curvature - curvatures.pc2_curvature
             pose_fully_defined = bool(curvature_gap >= self._pc1_is_pc2_threshold)
 
         morphological_features: dict[str, Any] = {
-            "pose_vectors": pose_vectors,
+            "pose_vectors": SurfacePoseVectors(
+                np.vstack([surface_normal, pc1_direction, pc2_direction])
+            ),
             "pose_fully_defined": pose_fully_defined,
         }
         # ---------- Extract Optional, Non-Morphological Features ----------

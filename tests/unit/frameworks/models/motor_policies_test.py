@@ -126,31 +126,6 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         self.assertEqual(len(self.policy.tangent_norms), 1)
         np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
 
-    def test_appends_surface_normal_to_tangent_norms_if_percept_has_no_curvature_directions(  # noqa: E501
-        self,
-    ) -> None:
-        self.percept.morphological_features["pose_vectors"] = SurfaceNormal(
-            self.tangent_norm
-        )
-        self.policy.last_surface_policy_action = OrientVertical(
-            agent_id=self.agent_id,
-            rotation_degrees=90,
-            down_distance=1,
-            forward_distance=1,
-        )
-
-        with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
-            self.policy(
-                RuntimeContext(rng=np.random.RandomState(42)),
-                Observations(),
-                MotorSystemState(),
-                self.percept,
-                None,
-            )
-
-        self.assertEqual(len(self.policy.tangent_norms), 1)
-        np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
-
     def test_appends_none_to_tangent_norms_if_last_action_is_orient_vertical_but_no_pose_vectors_in_state(  # noqa: E501
         self,
     ):
