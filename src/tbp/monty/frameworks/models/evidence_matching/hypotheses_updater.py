@@ -368,22 +368,24 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
             graph_id, input_channel
         )
         sensed_directions = sensed_channel_features["pose_vectors"]
-        # TODO: Replace with match statement
-        if isinstance(sensed_directions, OrientationMatrix):
-            possible_s_d: list[npt.NDArray[np.float64]] = [sensed_directions]  # type: ignore[list-item]
-        elif isinstance(sensed_directions, SurfacePoseVectors):
-            # Check if PCs in patch are similar -> need to sample more directions
-            if (
-                "pose_fully_defined" in sensed_channel_features
-                and not sensed_channel_features["pose_fully_defined"]
-            ):
-                possible_s_d = possible_sensed_directions(
-                    sensed_directions, self.umbilical_num_poses
+        match sensed_directions:
+            case OrientationMatrix(value=orientation):
+                possible_s_d: list[npt.NDArray[np.float64]] = [orientation]
+            case SurfacePoseVectors():
+                # Check if PCs in patch are similar -> need to sample more directions
+                if (
+                    "pose_fully_defined" in sensed_channel_features
+                    and not sensed_channel_features["pose_fully_defined"]
+                ):
+                    possible_s_d = possible_sensed_directions(
+                        sensed_directions, self.umbilical_num_poses
+                    )
+                else:
+                    possible_s_d = possible_sensed_directions(sensed_directions, 2)
+            case _:
+                raise TypeError(
+                    f"Unsupported pose_vector type: {type(sensed_directions)}"
                 )
-            else:
-                possible_s_d = possible_sensed_directions(sensed_directions, 2)
-        else:
-            raise TypeError(f"Unsupported pose_vector type: {type(sensed_directions)}")
 
         for s_d in possible_s_d:
             # Since we have orthonormal vectors and know their correspondence we can
