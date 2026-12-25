@@ -11,7 +11,7 @@ defaults:
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0
   - /env_interface/transform: depthto3d_sensor6
-  - /termination: test_any3_any_mfgm_t3e3exp30_t30e30tot60
+  - /termination: test_any3_min23_max60_tot60
   - /logging: detailed_debug_monty_runs
 
 experiment:
@@ -22,6 +22,11 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
+      learning_module_1: unsupervised
+      learning_module_2: unsupervised
+      learning_module_3: unsupervised
+      learning_module_4: unsupervised
     logging:
       run_name: ""

@@ -12,7 +12,6 @@ from typing import Protocol
 
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 
 __all__ = [
     "ExperimentMonty",
@@ -41,20 +40,5 @@ class ExperimentMonty(Protocol):
         Args:
             primary_target: Optional primary target to recognize.
             semantic_id_to_label: Optional mapping from IDs to labels.
-        """
-        ...
-
-    def update_ltm(self) -> None:
-        """Transfer short-term buffer to long-term memory."""
-        ...
-
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        """Set the experiment mode.
-
-        Update state variables based on which method (train or evaluate) is being
-        called at the experiment level.
-
-        Args:
-            mode: The experiment mode.
         """
         ...

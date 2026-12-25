@@ -47,12 +47,11 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
     This setup better reflects real-world conditions, where object boundaries
     are ambiguous and no supervisory signal is available to indicate when a new
     object appears. Only minimal state — such as step counters and termination
-    flags — is reset to prevent buffers from accumulating across objects. Additionally,
-    Monty is currently forced to switch to Matching state. Evaluation of unsupervised
-    inference is performed over a fixed number of matching steps per object.
+    flags — is reset to prevent buffers from accumulating across objects. Evaluation
+    of unsupervised inference is performed over a fixed number of matching steps per
+    object.
 
-    *Intended for evaluation-only runs using pre-trained models, with Monty
-    remaining in the matching phase throughout.*
+    *Intended for evaluation-only runs using pre-trained models.*
     """
 
     def __init__(self, *args, **kwargs):
@@ -62,7 +61,7 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
         # There are two separate issues this helps avoid:
         #
         # 1. Some internal variables in SMs and LMs (e.g., `stepwise_targets_list`,
-        #    `terminal_state`, `is_exploring`) are not initialized
+        #    `terminal_state`) are not initialized
         #    in `__init__`, but only inside `reset`. Ideally, these should be
         #    initialized once in `__init__` and reset in `reset`, but fixing
         #    this would require changes across multiple classes.
@@ -92,7 +91,6 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
             return super().reset()
 
         # reset terminal state
-        self.switch_to_matching_step()
         self._reset_terminal_states()
 
         # reset LMs and SMs buffers to save memory

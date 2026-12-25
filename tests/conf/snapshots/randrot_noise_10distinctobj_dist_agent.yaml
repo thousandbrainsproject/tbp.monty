@@ -153,24 +153,19 @@ experiment:
         max_orientation_attempts: 3
     eval_env_interface_class: ${monty.class:tbp.monty.experiment.environment.OneObjectPerEpisodeInterface}
     recognition_strategy:
-      _target_: tbp.monty.experiment.recognition_strategy.MinEvalMaxTotalSteps
-      min_eval_steps: 20
+      _target_: tbp.monty.experiment.recognition_strategy.MinStepsMaxTotalSteps
+      min_steps: 20
       max_total_steps: 6000
       wrapped:
         _target_: tbp.monty.experiment.recognition_strategy.Any
         strategies:
-        - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
+        - _target_: tbp.monty.experiment.recognition_strategy.TerminalConditions
           match_criterion:
             _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
             count: 1
-          min_train_steps: 3
-          min_eval_steps: 20
-          num_exploratory_steps: 1000
-        - _target_: tbp.monty.experiment.recognition_strategy.StepLimit
-          min_train_steps: 3
-          num_exploring_steps: 1000
-          max_train_steps: 1000
-          max_eval_steps: 500
+          min_steps: 20
+        - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+          max_steps: 500
         - _target_: tbp.monty.experiment.recognition_strategy.MatchCriterion
           criterion:
             _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
@@ -198,7 +193,8 @@ experiment:
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_10distinctobj/pretrained/
     n_eval_epochs: 10
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
 episodes: all

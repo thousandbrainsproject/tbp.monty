@@ -24,7 +24,6 @@ from tbp.monty.experiment.learning_module import ExperimentLearningModule
 from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.environments.environment import SemanticID
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
     Monty,
@@ -156,12 +155,6 @@ class MontyBase(Monty):
         self.lm_to_lm_matrix = lm_to_lm_matrix
         self.lm_to_lm_vote_matrix = lm_to_lm_vote_matrix
 
-        # Counters, logging, default step_type
-        self.step_type = "matching_step"
-        self.experiment_mode: ExperimentMode | None = (
-            None  # initialize to neither training nor testing
-        )
-
         if self.sm_to_lm_matrix is None:
             raise ValueError("sm_to_lm_matrix must be defined")
 
@@ -236,9 +229,6 @@ class MontyBase(Monty):
         observations: Observations,
         proprioceptive_state: ProprioceptiveState,
     ) -> Sequence[Action]:
-        if self.step_type not in {"matching_step", "exploratory_step"}:
-            raise ValueError(f"step type {self.step_type} not found in base monty")
-
         # If we're performing a "motor only" step, the normal step logic is skipped.
         if self.is_motor_only_step:
             logger.debug("Performing a motor-only step")
@@ -426,16 +416,12 @@ class MontyBase(Monty):
                 lm_percepts,
                 lm_contexts,
                 lm_votes=[],
-                compute_possible_matches=self.step_type == "matching_step",
             )
 
     def learning_modules_vote(self) -> None:
-        """Current workaround to reproduce contemporary voting behavior.
-
-        Note that this method is a no-op outside of the matching step.
-        """
+        """Current workaround to reproduce contemporary voting behavior."""
         # TODO: Fix voting, currently there is no common voting message format
-        if self.lm_to_lm_vote_matrix is None or self.step_type != "matching_step":
+        if self.lm_to_lm_vote_matrix is None:
             return
 
         self._deliver_votes(
@@ -535,15 +521,8 @@ class MontyBase(Monty):
         """Call any functions and logging in case of a time out."""
         pass
 
-    def set_experiment_mode(self, mode: ExperimentMode) -> None:
-        self.experiment_mode = mode
-        self.step_type = "matching_step"
-        for lm in self.learning_modules:
-            lm.set_experiment_mode(mode)
-
     def reset(self) -> None:
         # TODO: move most (all?) of this logic to Experiment
-        self.switch_to_matching_step()
         for lm in self.learning_modules:
             lm.reset_stm()
 
@@ -588,13 +567,6 @@ class MontyBase(Monty):
         semantic_id_to_label: dict[SemanticID, str] | None = None,
     ) -> None:
         pass
-
-    def update_ltm(self) -> None:
-        # At the end of an episode we ask each learning module
-        # to update their long-term memory from their short-term buffer.
-        for lm in self.learning_modules:
-            lm.update_ltm_from_stm()
-            lm.fixme_update_ground_truth()
 
     ###
     # Methods for saving and loading
@@ -675,10 +647,3 @@ class MontyBase(Monty):
     @property
     def is_motor_only_step(self) -> bool:
         return self.motor_system.motor_only_step
-
-    def switch_to_matching_step(self) -> None:
-        self.step_type = "matching_step"
-        logger.debug("Going into matching mode")
-
-    def switch_to_exploratory_step(self):
-        self.step_type = "exploratory_step"

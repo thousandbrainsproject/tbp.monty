@@ -1,0 +1,18 @@
+# @package experiment.config
+
+recognition_strategy:
+  _target_: tbp.monty.experiment.recognition_strategy.Any
+  strategies:
+    # The supervised learning module does not match, so two matches cannot
+    # happen and the episode runs to the step limit. This strategy is here because
+    # it updates the terminal conditions of the frozen learning module, and it
+    # only sends its output once it has reached a match.
+    - _target_: tbp.monty.experiment.recognition_strategy.TerminalConditions
+      match_criterion:
+        _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
+        count: 2
+      min_steps: 3
+    - _target_: tbp.monty.experiment.recognition_strategy.NaiveScan
+      fixed_amount: 10
+    - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
+      max_total_steps: 6000

@@ -101,10 +101,12 @@ experiment:
       - 1
     eval_env_interface_class: ${monty.class:tbp.monty.experiment.environment.OmniglotInterface}
     recognition_strategy:
-      _target_: tbp.monty.experiment.recognition_strategy.ObjectRecognition
-      max_train_steps: 1000
-      max_eval_steps: 500
-      max_total_steps: 6000
+      _target_: tbp.monty.experiment.recognition_strategy.Any
+      strategies:
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+        max_steps: 500
+      - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
+        max_total_steps: 6000
     logging:
       python_log_level: INFO
       python_log_to_file: true
@@ -136,7 +138,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ${path.expanduser:${oc.env:MONTY_MODELS}/my_trained_models/omniglot_training/pretrained/}
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
 episodes: all
 num_parallel: 16

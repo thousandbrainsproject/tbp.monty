@@ -9,10 +9,12 @@
 from dataclasses import dataclass
 
 from tbp.monty.experiment.primary_target import PrimaryTarget
+from tbp.monty.frameworks.experiments.mode import ExperimentMode
 
 
 @dataclass
 class LoggerArgs:
+    mode: ExperimentMode
     episode_steps: int
     matching_steps: int
     total_train_steps: int

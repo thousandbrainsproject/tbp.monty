@@ -9,7 +9,7 @@ defaults:
   - /environment: test_mujoco_dist_transforms
   - /env_interface: test_eval_2obj_random
   - /env_interface/transform: depthto3d_sensor2_semantic0
-  - /termination: any1_any_mfgm_t3e3exp10_t1000e500tot6000
+  - /termination: test_any1_min3_max500_tot6000
   - /logging: detailed_info_monty_runs
 
 experiment:
@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     logging:
       output_dir: ${path.expanduser:${oc.env:MONTY_LOGS}/projects/monty_runs/}
       run_name: test_eval_episode_reproducibility

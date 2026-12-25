@@ -9,7 +9,7 @@ defaults:
   - /environment: test_mujoco_surf_transforms
   - /env_interface: test_train_2obj_predefined_eval_1obj_cubeSolid_predefined
   - /env_interface/transform: depthto3d_sensor2_semantic0_clip
-  - /termination: test_any1_any_mfgm_t3e3exp1000_t30e30tot1030
+  - /termination: test_any1_min23_max60_tot60
   - /logging: detailed_info_monty_runs
 
 experiment:
@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     logging:
       run_name: ""
     monty_config:

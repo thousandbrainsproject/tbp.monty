@@ -9,7 +9,7 @@ defaults:
   - /environment: test_mujoco_offset_dist_agent
   - /env_interface: test_train_2obj_predefined_eval_1obj_predefined
   - /env_interface/transform: depthto3d_sensor2_semantic0
-  - /termination: test_any1_any_mfgm_t3e3exp10_t30e30tot60
+  - /termination: test_any1_min23_max60_tot60
   - /logging: detailed_debug_monty_runs
 
 experiment:
@@ -20,6 +20,7 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     logging:
       run_name: ""

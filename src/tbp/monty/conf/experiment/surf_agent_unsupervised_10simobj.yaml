@@ -9,7 +9,7 @@ defaults:
   - /environment: mujoco_ycb_surf_agent
   - /env_interface: train_simobj_random
   - /env_interface/transform: depthto3d_sensor2_semantic0_clip
-  - /termination: any1_min_mfgm_t100e3exp1000_maxt4000e500tot4000
+  - /termination: any1_min1100_max4000_tot4000
   - /logging: basic_warning_monty_runs
 
 experiment:
@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: ${constants.rotations_all_count}
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     python_log_level: DEBUG
     logging:
       run_name: surf_agent_unsupervised_10simobj
