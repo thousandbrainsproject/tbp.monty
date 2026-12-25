@@ -293,6 +293,9 @@ class ObservationProcessor:
             if valid_sn
             else None
         )
+        valid_signals = curvatures is not None
+        if not valid_signals:
+            logger.debug("Either the surface-normal or pc-directions were ill-defined")
 
         if curvatures is None:
             # Motor policies still read the surface normal. The other two directions
@@ -357,10 +360,6 @@ class ObservationProcessor:
             # Flag that PC directions are non-meaningful for e.g. downstream motor
             # policies
             features["pose_fully_defined"] = False
-
-        valid_signals = curvatures is not None
-        if not valid_signals:
-            logger.debug("Either the surface-normal or pc-directions were ill-defined")
 
         return features, morphological_features, valid_signals
 
