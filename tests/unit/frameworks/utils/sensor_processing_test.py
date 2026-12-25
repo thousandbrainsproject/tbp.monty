@@ -8,7 +8,6 @@
 # https://opensource.org/licenses/MIT.
 
 import unittest
-from dataclasses import dataclass
 from unittest.mock import Mock
 
 import numpy as np
@@ -29,12 +28,12 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     get_angle_between,
     normalize,
 )
-from tbp.monty.geometry import Rotation
 from tbp.monty.math import DEFAULT_TOLERANCE
-from tests.strategies.geometry import rotation
 from tests.strategies.sensor_patches import (
     CurvedPatch,
+    Patch,
     curved_patch,
+    flat_patch,
     keep_on_object,
 )
 from tests.unit.frameworks.utils.spatial_arithmetics_test import (
@@ -248,48 +247,6 @@ class PointPairFeaturesTest(unittest.TestCase):
 
 
 NORMAL_TOLERANCE = np.radians(1.0)
-
-
-@dataclass
-class Patch:
-    center_index: int
-    depth_noise: float
-    patch: npt.NDArray[np.float64]
-    patch_width: int
-    pixel_spacing: float
-    rotation: Rotation
-
-
-@st.composite
-def flat_patch(draw: st.DrawFn) -> Patch:
-    """Generate a square sensor patch whose points all lie on one plane.
-
-    The patch is a grid on the plane z = 0, rotated by `rotation`, so the plane's
-    normal is `rotation.apply([0, 0, 1])`.
-
-    Args:
-        draw: The Hypothesis draw function.
-
-    Returns:
-        The patch and the values it was generated from. Its point cloud has shape
-        (patch_width**2, 4) in row-major pixel order. Columns are x, y, z and a
-        semantic ID, which is 1 (on object) for every point.
-    """
-    rot = draw(rotation())
-    patch_width = draw(st.integers(min_value=16, max_value=64))
-    pixel_spacing = draw(st.floats(min_value=1e-5, max_value=1e-2))
-    depth_noise_factor = draw(st.floats(min_value=0.01, max_value=0.05))
-    offsets = (np.arange(patch_width) - patch_width // 2) * pixel_spacing
-    x, y = np.meshgrid(offsets, offsets)
-    locations = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
-    return Patch(
-        center_index=patch_width * (patch_width // 2) + patch_width // 2,
-        depth_noise=depth_noise_factor * pixel_spacing,
-        patch=np.column_stack([rot.apply(locations), np.ones(x.size)]),
-        patch_width=patch_width,
-        pixel_spacing=pixel_spacing,
-        rotation=rot,
-    )
 
 
 class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
