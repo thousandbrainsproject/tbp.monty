@@ -622,8 +622,8 @@ def principal_curvatures(
     """Estimate the principal curvatures at the center of a sensor patch.
 
     Fits a quadratic surface to the on-object points by least squares. With u and v
-    the coordinates in the plane perpendicular to the surface normal, its height
-    along the surface normal is
+    the coordinates in the plane perpendicular to the surface normal, measured from
+    the patch center, its height along the surface normal is
 
         h(u, v) = h_0 + h_u * u + h_v * v
                   + h_uu * u^2 / 2 + h_uv * u * v + h_vv * v^2 / 2

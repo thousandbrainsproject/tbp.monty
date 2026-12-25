@@ -37,10 +37,14 @@ def curved_patch(
     """Generate a square sensor patch on a surface with known principal curvatures.
 
     The patch is a grid on z = (pc1_curvature * x^2 + pc2_curvature * y^2) / 2,
-    rotated by a generated rotation. Its center is the vertex, where the surface
-    normal is the rotated z axis and the principal directions are the rotated x and y
-    axes. Curvatures are drawn relative to the size of the patch, so patches of every
-    size bend by a similar amount.
+    rotated by a generated rotation. It is centered on x = y = 0, because the true
+    values are known exactly there: the principal curvatures are pc1_curvature and
+    pc2_curvature, the principal directions are the x and y axes, and the surface
+    normal is the z axis (all rotated with the patch). Patches from a sensor can be
+    centered anywhere on a surface.
+
+    Curvatures are drawn relative to the size of the patch, so patches of every size
+    bend by a similar amount.
 
     Args:
         draw: The Hypothesis draw function.
