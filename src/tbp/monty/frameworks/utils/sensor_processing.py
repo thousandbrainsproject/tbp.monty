@@ -725,7 +725,8 @@ def _fit_quadratic_surface(
     """
     # The constant term lets the surface miss the center point, whose own noise would
     # otherwise bend the whole fit.
-    terms = np.column_stack([np.ones_like(u), u, v, u * u / 2, u * v, v * v / 2])
+    basis_values = [np.ones_like(u), u, v, u * u / 2, u * v, v * v / 2]
+    terms = np.column_stack(basis_values)
 
     # Weighted least squares: solve (X^T W X) coefficients = X^T W height.
     weighted_terms = terms.T * weights
@@ -733,7 +734,7 @@ def _fit_quadratic_surface(
     rank = np.linalg.matrix_rank(
         normal_matrix, rtol=MIN_RELATIVE_EIGENVALUE, hermitian=True
     )
-    if rank < terms.shape[1]:
+    if rank < len(basis_values):
         return None
     return np.linalg.solve(normal_matrix, weighted_terms @ height)
 
