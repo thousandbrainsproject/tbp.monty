@@ -660,12 +660,13 @@ def principal_curvatures(
 
     is_on_object = point_cloud[:, 3] > 0
     offsets = point_cloud[is_on_object, :3] - point_cloud[center_index, :3]
-    patch_size = np.abs(offsets).max()
-    if patch_size == 0:
+    # Largest offset from the center along any axis.
+    length_scale = np.abs(offsets).max()
+    if length_scale == 0:
         logger.debug("All points coincide: no valid principal curvatures.")
         return None
-    # Fit in units of the patch size, so that the result does not depend on it.
-    offsets /= patch_size
+    # Fit in units of the length scale, so that the size of the patch does not matter.
+    offsets /= length_scale
 
     tangent_frame = TangentFrame(surface_normal)
     tangent_u, tangent_v = tangent_frame.basis_u, tangent_frame.basis_v
@@ -693,8 +694,8 @@ def principal_curvatures(
 
     pc1_direction = normalize(pc1_u * tangent_u + pc1_v * tangent_v)
     return PrincipalCurvatures(
-        pc1_curvature=pc1_curvature / patch_size,
-        pc2_curvature=pc2_curvature / patch_size,
+        pc1_curvature=pc1_curvature / length_scale,
+        pc2_curvature=pc2_curvature / length_scale,
         pc1_direction=pc1_direction,
         pc2_direction=np.cross(surface_normal, pc1_direction),
     )
