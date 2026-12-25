@@ -490,7 +490,8 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         np.testing.assert_allclose(
             np.array([curvatures.pc1_curvature, curvatures.pc2_curvature])
             * generated_patch.length_scale,
-            generated_patch.pc1_curvature * generated_patch.length_scale,
+            np.array([generated_patch.pc1_curvature, generated_patch.pc2_curvature])
+            * generated_patch.length_scale,
             atol=DEFAULT_TOLERANCE,
             rtol=0,
         )
