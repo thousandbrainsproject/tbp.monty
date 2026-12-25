@@ -13,26 +13,25 @@ import hypothesis.strategies as st
 import numpy as np
 import numpy.typing as npt
 
-from tbp.monty.geometry import Rotation
 from tests.strategies.geometry import rotation
 
 
 @dataclass
-class Patch:
+class FlatPatch:
     center_index: int
     depth_noise: float
     patch: npt.NDArray[np.float64]
     patch_width: int
     pixel_spacing: float
-    rotation: Rotation
+    surface_normal: npt.NDArray[np.float64]
 
 
 @st.composite
-def flat_patch(draw: st.DrawFn) -> Patch:
+def flat_patch(draw: st.DrawFn) -> FlatPatch:
     """Generate a square sensor patch whose points all lie on one plane.
 
-    The patch is a grid on the plane z = 0, rotated by `rotation`, so the plane's
-    normal is `rotation.apply([0, 0, 1])`.
+    The patch is a grid on the plane z = 0, rotated by a generated rotation. Its
+    surface normal is the rotated z axis.
 
     Args:
         draw: The Hypothesis draw function.
@@ -49,13 +48,13 @@ def flat_patch(draw: st.DrawFn) -> Patch:
     offsets = (np.arange(patch_width) - patch_width // 2) * pixel_spacing
     x, y = np.meshgrid(offsets, offsets)
     locations = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
-    return Patch(
+    return FlatPatch(
         center_index=patch_width * (patch_width // 2) + patch_width // 2,
         depth_noise=depth_noise_factor * pixel_spacing,
         patch=np.column_stack([rot.apply(locations), np.ones(x.size)]),
         patch_width=patch_width,
         pixel_spacing=pixel_spacing,
-        rotation=rot,
+        surface_normal=rot.apply([0.0, 0.0, 1.0]),
     )
 
 

@@ -31,7 +31,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
 from tbp.monty.math import DEFAULT_TOLERANCE
 from tests.strategies.sensor_patches import (
     CurvedPatch,
-    Patch,
+    FlatPatch,
     curved_patch,
     flat_patch,
     keep_on_object,
@@ -257,7 +257,7 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
     )
     def test_noisy_flat_patch_returns_plane_normal_facing_the_sensor(
         self,
-        generated_patch: Patch,
+        generated_patch: FlatPatch,
         sensor_side: float,
         noise_seed: int,
     ) -> None:
@@ -266,9 +266,7 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         patch[:, :3] += rng.normal(
             scale=generated_patch.depth_noise, size=(generated_patch.patch_width**2, 3)
         )
-        direction_to_sensor = sensor_side * generated_patch.rotation.apply(
-            [0.0, 0.0, 1.0]
-        )
+        direction_to_sensor = sensor_side * generated_patch.surface_normal
 
         surface_normal = surface_normal_total_least_squares(
             patch, generated_patch.center_index, direction_to_sensor
@@ -279,9 +277,9 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
 
     @given(generated_patch=flat_patch())
     def test_noise_free_flat_patch_returns_plane_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
-        plane_normal = generated_patch.rotation.apply([0.0, 0.0, 1.0])
+        plane_normal = generated_patch.surface_normal
 
         surface_normal = surface_normal_total_least_squares(
             generated_patch.patch, generated_patch.center_index, plane_normal
@@ -294,7 +292,7 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
 
     @given(generated_patch=flat_patch())
     def test_patch_center_off_object_has_no_valid_surface_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
         patch = generated_patch.patch
         patch[generated_patch.center_index, 3] = 0
@@ -302,28 +300,28 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         surface_normal = surface_normal_total_least_squares(
             patch,
             generated_patch.center_index,
-            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+            generated_patch.surface_normal,
         )
 
         assert surface_normal is None
 
     @given(generated_patch=flat_patch())
     def test_single_on_object_point_has_no_valid_surface_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
         patch = keep_on_object(generated_patch.patch, [generated_patch.center_index])
 
         surface_normal = surface_normal_total_least_squares(
             patch,
             generated_patch.center_index,
-            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+            generated_patch.surface_normal,
         )
 
         assert surface_normal is None
 
     @given(generated_patch=flat_patch())
     def test_two_on_object_points_have_no_valid_surface_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
         patch = keep_on_object(
             generated_patch.patch,
@@ -333,14 +331,14 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         surface_normal = surface_normal_total_least_squares(
             patch,
             generated_patch.center_index,
-            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+            generated_patch.surface_normal,
         )
 
         assert surface_normal is None
 
     @given(generated_patch=flat_patch())
     def test_collinear_on_object_points_have_no_valid_surface_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
         center_row = [generated_patch.center_index + offset for offset in range(-4, 5)]
         patch = keep_on_object(generated_patch.patch, center_row)
@@ -348,16 +346,16 @@ class SurfaceNormalTotalLeastSquaresTest(unittest.TestCase):
         surface_normal = surface_normal_total_least_squares(
             patch,
             generated_patch.center_index,
-            generated_patch.rotation.apply([0.0, 0.0, 1.0]),
+            generated_patch.surface_normal,
         )
 
         assert surface_normal is None
 
     @given(generated_patch=flat_patch())
     def test_noisy_center_pixel_at_object_edge_does_not_tilt_normal(
-        self, generated_patch: Patch
+        self, generated_patch: FlatPatch
     ) -> None:
-        plane_normal = generated_patch.rotation.apply([0.0, 0.0, 1.0])
+        plane_normal = generated_patch.surface_normal
         left_half = [
             index
             for index in range(generated_patch.patch_width**2)
