@@ -61,7 +61,12 @@ def flat_patch(draw: st.DrawFn) -> FlatPatch:
 @dataclass
 class CurvedPatch:
     center_index: int
-    half_width: float
+    length_scale: float
+    """Distance from the patch center to its edge, in meters.
+
+    Multiplying a curvature by it gives a number without units, which can be compared
+    across patch sizes.
+    """
     patch: npt.NDArray[np.float64]
     patch_width: int
     pc1_curvature: float
@@ -91,7 +96,7 @@ def curved_patch(
     Args:
         draw: The Hypothesis draw function.
         min_curvature_gap: Smallest difference between the principal curvatures, as a
-            fraction of 1 / half_width.
+            fraction of 1 / length_scale.
         max_curvature_gap: Largest such difference.
 
     Returns:
@@ -102,22 +107,22 @@ def curved_patch(
     """
     rot = draw(rotation())
     patch_width = draw(st.integers(min_value=16, max_value=64))
-    half_width = draw(st.floats(min_value=1e-5, max_value=1e-1))
-    pc2_curvature = draw(st.floats(min_value=-0.1, max_value=0.05)) / half_width
+    length_scale = draw(st.floats(min_value=1e-5, max_value=1e-1))
+    pc2_curvature = draw(st.floats(min_value=-0.1, max_value=0.05)) / length_scale
     gap = draw(st.floats(min_value=min_curvature_gap, max_value=max_curvature_gap))
-    pc1_curvature = pc2_curvature + gap / half_width
+    pc1_curvature = pc2_curvature + gap / length_scale
     tilt = np.radians(draw(st.floats(min_value=10.0, max_value=20.0)))
     tilt_direction = draw(st.floats(min_value=0.0, max_value=2 * np.pi))
 
     offsets = (np.arange(patch_width) - patch_width // 2) * (
-        half_width / (patch_width // 2)
+        length_scale / (patch_width // 2)
     )
     x, y = np.meshgrid(offsets, offsets)
     z = (pc1_curvature * x**2 + pc2_curvature * y**2) / 2
     locations = np.column_stack([x.ravel(), y.ravel(), z.ravel()])
     return CurvedPatch(
         center_index=patch_width * (patch_width // 2) + patch_width // 2,
-        half_width=half_width,
+        length_scale=length_scale,
         patch=np.column_stack([rot.apply(locations), np.ones(x.size)]),
         patch_width=patch_width,
         pc1_curvature=pc1_curvature,

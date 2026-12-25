@@ -395,8 +395,8 @@ PRINCIPAL_DIRECTION_TOLERANCE = np.radians(0.01)
 # larger true curvature.
 TILTED_CURVATURE_TOLERANCE = 0.01
 
-# Largest accepted curvature error with noise, as a fraction of 1 / half_width. The
-# generated curvatures differ by 0.02 to 0.1 of 1 / half_width.
+# Largest accepted curvature error with noise, as a fraction of 1 / length_scale. The
+# generated curvatures differ by 0.02 to 0.1 of 1 / length_scale.
 NOISY_CURVATURE_TOLERANCE = 0.01
 
 
@@ -414,9 +414,9 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         assert curvatures is not None
         np.testing.assert_allclose(
             np.array([curvatures.pc1_curvature, curvatures.pc2_curvature])
-            * generated_patch.half_width,
+            * generated_patch.length_scale,
             np.array([generated_patch.pc1_curvature, generated_patch.pc2_curvature])
-            * generated_patch.half_width,
+            * generated_patch.length_scale,
             atol=DEFAULT_TOLERANCE,
             rtol=0,
         )
@@ -489,8 +489,8 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         assert curvatures is not None
         np.testing.assert_allclose(
             np.array([curvatures.pc1_curvature, curvatures.pc2_curvature])
-            * generated_patch.half_width,
-            generated_patch.pc1_curvature * generated_patch.half_width,
+            * generated_patch.length_scale,
+            generated_patch.pc1_curvature * generated_patch.length_scale,
             atol=DEFAULT_TOLERANCE,
             rtol=0,
         )
@@ -574,7 +574,9 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         self, generated_patch: CurvedPatch, noise_factor: float, noise_seed: int
     ) -> None:
         patch = generated_patch.patch
-        pixel_spacing = generated_patch.half_width / (generated_patch.patch_width // 2)
+        pixel_spacing = generated_patch.length_scale / (
+            generated_patch.patch_width // 2
+        )
         depth_noise = np.random.default_rng(noise_seed).normal(
             scale=noise_factor * pixel_spacing, size=len(patch)
         )
@@ -588,7 +590,7 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         np.testing.assert_allclose(
             [curvatures.pc1_curvature, curvatures.pc2_curvature],
             [generated_patch.pc1_curvature, generated_patch.pc2_curvature],
-            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.half_width,
+            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.length_scale,
             rtol=0,
         )
         frame = np.vstack(
@@ -610,7 +612,9 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         self, generated_patch: CurvedPatch, lift_factor: float
     ) -> None:
         patch = generated_patch.patch
-        pixel_spacing = generated_patch.half_width / (generated_patch.patch_width // 2)
+        pixel_spacing = generated_patch.length_scale / (
+            generated_patch.patch_width // 2
+        )
         patch[generated_patch.center_index, :3] += (
             lift_factor * pixel_spacing * generated_patch.surface_normal
         )
@@ -623,6 +627,6 @@ class PrincipalCurvaturesTest(unittest.TestCase):
         np.testing.assert_allclose(
             [curvatures.pc1_curvature, curvatures.pc2_curvature],
             [generated_patch.pc1_curvature, generated_patch.pc2_curvature],
-            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.half_width,
+            atol=NOISY_CURVATURE_TOLERANCE / generated_patch.length_scale,
             rtol=0,
         )
