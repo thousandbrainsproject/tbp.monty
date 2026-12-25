@@ -8,11 +8,11 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
+import re
 import unittest
 
 import numpy as np
 import numpy.testing as nptest
-import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 from hypothesis.extra.numpy import arrays
@@ -310,7 +310,8 @@ class SurfacePoseVectorsTest(unittest.TestCase):
         vectors = rot.as_matrix()
         vectors[row] *= -1
 
-        with pytest.raises(ValueError, match="right-handed"):
+        message = f"Pose vectors must be right-handed but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
             SurfacePoseVectors(vectors)
 
     @given(
@@ -325,7 +326,8 @@ class SurfacePoseVectorsTest(unittest.TestCase):
         vectors = rot.as_matrix()
         vectors[row] *= scale
 
-        with pytest.raises(ValueError, match="orthonormal"):
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
             SurfacePoseVectors(vectors)
 
     @given(rot=rotation(), angle=st.floats(min_value=0.01, max_value=1.0))
@@ -335,13 +337,18 @@ class SurfacePoseVectorsTest(unittest.TestCase):
         vectors = rot.as_matrix()
         vectors[2] = np.cos(angle) * vectors[2] + np.sin(angle) * vectors[1]
 
-        with pytest.raises(ValueError, match="orthonormal"):
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
             SurfacePoseVectors(vectors)
 
     def test_nan_raises(self) -> None:
-        with pytest.raises(ValueError, match="orthonormal"):
-            SurfacePoseVectors(np.full((3, 3), np.nan))
+        vectors = np.full((3, 3), np.nan)
+
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(vectors)
 
     def test_wrong_shape_raises(self) -> None:
-        with pytest.raises(ValueError, match="shape"):
+        message = "Pose vectors must have shape (3, 3) but have (9,)"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
             SurfacePoseVectors(np.eye(3).flatten())
