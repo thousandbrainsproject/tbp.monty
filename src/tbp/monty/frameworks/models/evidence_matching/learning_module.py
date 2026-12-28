@@ -1135,19 +1135,30 @@ class EvidenceGraphLM(GraphLM):
     def _threshold_possible_matches(
         self, x_percent_scale_factor: float = 1.0
     ) -> list[str]:
-        """Return possible matches based on evidence threshold.
+        """Return the objects that are still possible given their evidence.
+
+        An object's evidence is the highest evidence of any of its hypotheses. Objects
+        without hypotheses are never possible matches. Objects with at least one
+        hypothesis are compared by their evidence:
+
+        - If the evidences differ clearly between objects (standard deviation above
+          0.1), an object stays possible if its evidence is greater than the highest
+          evidence minus `x_percent_threshold` percent of it. If the highest evidence
+          is not positive, no object stays possible.
+        - If the evidences are about equal, all objects stay possible, unless all
+          evidences are negative, in which case none do.
 
         Args:
-            x_percent_scale_factor: If desired, can check possible matches using a
-                scaled threshold; can be used to e.g. check whether hypothesis-testing
-                policy should focus on discriminating a single object's pose, vs.
-                between different object IDs, when we are half-way to the threshold
-                required for classification; "mod" --> modifier
-                By default set to identity and has no effect
-                Should be bounded 0:1.0
+            x_percent_scale_factor: Multiplier on `x_percent_threshold`. The default
+                of 1.0 leaves it unchanged. A smaller value narrows the margin below
+                the highest evidence, so fewer objects stay possible. The goal
+                generator uses this to check whether one object is already likely
+                enough to focus on its pose instead of its ID. Range: [0, 1].
 
         Returns:
-            The possible matches.
+            The graph IDs of the possible objects. When this list is stored as the
+            LM's possible matches, an empty list leads to the `no_match` terminal
+            state.
         """
         if len(self.graph_memory) == 0:
             logger.info("no objects in memory yet.")
