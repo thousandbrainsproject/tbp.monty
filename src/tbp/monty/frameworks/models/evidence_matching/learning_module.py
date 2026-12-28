@@ -1154,9 +1154,7 @@ class EvidenceGraphLM(GraphLM):
                 the highest evidence, so fewer objects stay possible. Range: [0, 1].
 
         Returns:
-            The graph IDs of the possible objects. When this list is stored as the
-            LM's possible matches, an empty list leads to the `no_match` terminal
-            state.
+            The graph IDs of the possible objects.
         """
         if len(self.graph_memory) == 0:
             logger.info("no objects in memory yet.")
