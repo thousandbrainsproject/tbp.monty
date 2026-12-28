@@ -1132,7 +1132,9 @@ class EvidenceGraphLM(GraphLM):
                     )
                     self.feature_weights[input_channel][key] = default_weights
 
-    def _threshold_possible_matches(self, x_percent_scale_factor=1.0):
+    def _threshold_possible_matches(
+        self, x_percent_scale_factor: float = 1.0
+    ) -> list[str]:
         """Return possible matches based on evidence threshold.
 
         Args:
