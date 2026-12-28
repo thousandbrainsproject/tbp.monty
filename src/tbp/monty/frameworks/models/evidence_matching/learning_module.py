@@ -1192,14 +1192,14 @@ class EvidenceGraphLM(GraphLM):
                 f"mean evidence: {np.round(mean_graph_evidence, 3)}, "
                 f"std: {np.round(std_graph_evidence, 3)} -> threshold={threshold}"
             )
-        else:
-            # Objects are about equally likely, or there is only one object in memory.
-            # NOTE: With one object, it stays possible as long as its evidence isn't
-            # negative. This can cause problems when learning from scratch.
-            # TODO: Figure out a better way to deal with incomplete and few objects in
-            # memory
-            possible_matches = graph_ids
-        return possible_matches
+            return possible_matches
+
+        # NOTE: A single object always ends up here, since the standard deviation of
+        # one value is 0. It stays possible unless its evidence is negative, which can
+        # cause problems when learning from scratch.
+        # TODO: Figure out a better way to deal with incomplete and few objects in
+        # memory
+        return graph_ids
 
     def _get_mlh_dict_from_id(self, graph_id, mlh_id):
         """Return dict with mlh information for given graph_id and mlh_id.
