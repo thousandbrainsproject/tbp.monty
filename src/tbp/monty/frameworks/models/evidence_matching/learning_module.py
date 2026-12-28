@@ -1159,21 +1159,30 @@ class EvidenceGraphLM(GraphLM):
             logger.info("All hypothesis spaces are empty. No possible matches.")
             return []
 
-        mean_ge = np.mean(graph_evidences)
-        max_ge = np.max(graph_evidences)
-        std_ge = np.std(graph_evidences)
+        mean_graph_evidence = np.mean(graph_evidences)
+        max_graph_evidence = np.max(graph_evidences)
+        std_graph_evidence = np.std(graph_evidences)
 
-        if (std_ge > 0.1) or (max_ge < 0):
+        if (std_graph_evidence > 0.1) or (max_graph_evidence < 0):
             # If all evidences are below 0, return no possible objects
             x_percent_of_max = (
-                max_ge / 100 * self.x_percent_threshold * x_percent_scale_factor
+                max_graph_evidence
+                / 100
+                * self.x_percent_threshold
+                * x_percent_scale_factor
             )
-            th = max_ge - x_percent_of_max if max_ge > 0 else 0
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge > th]
+            threshold = (
+                max_graph_evidence - x_percent_of_max if max_graph_evidence > 0 else 0
+            )
+            possible_matches = [
+                graph_ids[i]
+                for i, graph_evidence in enumerate(graph_evidences)
+                if graph_evidence > threshold
+            ]
             logger.debug(f"evidences for each object: {graph_evidences}")
             logger.debug(
-                f"mean evidence: {np.round(mean_ge, 3)}, std: {np.round(std_ge, 3)}"
-                f" -> th={th}"
+                f"mean evidence: {np.round(mean_graph_evidence, 3)}, "
+                f"std: {np.round(std_graph_evidence, 3)} -> threshold={threshold}"
             )
         elif len(self.graph_memory) == 1:
             # Making it a bit more explicit what happens if we only have one graph
@@ -1183,10 +1192,14 @@ class EvidenceGraphLM(GraphLM):
             # when learning from scratch.
             # TODO: Figure out a better way to deal with incomplete and few objects in
             # memory
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge >= 0]
+            possible_matches = [
+                graph_ids[i]
+                for i, graph_evidence in enumerate(graph_evidences)
+                if graph_evidence >= 0
+            ]
         else:  # objects are about equally likely
-            pm = graph_ids
-        return pm
+            possible_matches = graph_ids
+        return possible_matches
 
     def _get_mlh_dict_from_id(self, graph_id, mlh_id):
         """Return dict with mlh information for given graph_id and mlh_id.
