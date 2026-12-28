@@ -1196,20 +1196,12 @@ class EvidenceGraphLM(GraphLM):
                 f"mean evidence: {np.round(mean_graph_evidence, 3)}, "
                 f"std: {np.round(std_graph_evidence, 3)} -> threshold={threshold}"
             )
-        elif len(self.graph_memory) == 1:
-            # Making it a bit more explicit what happens if we only have one graph
-            # in memory. In this case we basically recognize the object if the evidence
-            # is > object_evidence_threshold and we have resolved a pose.
-            # NOTE: This may not be the best way to handle this and can cause problems
-            # when learning from scratch.
+        else:
+            # Objects are about equally likely, or there is only one object in memory.
+            # NOTE: With one object, it stays possible as long as its evidence isn't
+            # negative. This can cause problems when learning from scratch.
             # TODO: Figure out a better way to deal with incomplete and few objects in
             # memory
-            possible_matches = [
-                graph_ids[i]
-                for i, graph_evidence in enumerate(graph_evidences)
-                if graph_evidence >= 0
-            ]
-        else:  # objects are about equally likely
             possible_matches = graph_ids
         return possible_matches
 
