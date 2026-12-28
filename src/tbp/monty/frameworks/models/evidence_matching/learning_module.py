@@ -1151,9 +1151,7 @@ class EvidenceGraphLM(GraphLM):
         Args:
             x_percent_scale_factor: Multiplier on `x_percent_threshold`. The default
                 of 1.0 leaves it unchanged. A smaller value narrows the margin below
-                the highest evidence, so fewer objects stay possible. The goal
-                generator uses this to check whether one object is already likely
-                enough to focus on its pose instead of its ID. Range: [0, 1].
+                the highest evidence, so fewer objects stay possible. Range: [0, 1].
 
         Returns:
             The graph IDs of the possible objects. When this list is stored as the
