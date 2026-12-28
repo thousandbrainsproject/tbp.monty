@@ -1,7 +1,7 @@
 Experiment,Correct (%)|align right,Used MLH (%)|align right,Num Match Steps|align right,Run Time (mins)|align right,Episode Run Time (s)|align right,Num Episodes|hidden
-randrot_noise_sim_on_scan_monty_world,92.50,88.33,452,8,49,120
-world_image_on_scanned_model,72.92,62.50,377,9,11,48
-dark_world_image_on_scanned_model,29.17,18.75,247,7,8,48
-bright_world_image_on_scanned_model,47.92,64.58,410,10,12,48
-hand_intrusion_world_image_on_scanned_model,43.75,20.83,254,8,9,48
-multi_object_world_image_on_scanned_model,16.67,2.08,143,6,7,48
+randrot_noise_sim_on_scan_monty_world,92.50,85.83,444,8,50,120
+world_image_on_scanned_model,64.58,60.42,375,9,11,48
+dark_world_image_on_scanned_model,27.08,18.75,258,8,10,48
+bright_world_image_on_scanned_model,47.92,64.58,403,10,11,48
+hand_intrusion_world_image_on_scanned_model,33.33,22.92,273,8,9,48
+multi_object_world_image_on_scanned_model,16.67,2.08,146,5,6,48

@@ -11,12 +11,15 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 
 import numpy as np
 import numpy.typing as npt
+import scipy.linalg
 from numpy.typing import ArrayLike
 
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    TangentFrame,
     get_angle_between,
     get_right_hand_angle,
     non_singular_mat,
@@ -29,6 +32,7 @@ logger = logging.getLogger(__name__)
 FLAT_THRESHOLD = 0.001
 
 MIN_RELATIVE_EIGENVALUE_GAP = 1e-6
+MIN_RELATIVE_EIGENVALUE = 1e-12
 
 
 def arc_from_projection(
@@ -66,7 +70,7 @@ def arc_from_projection(
         tangent_projection: Signed displacement component projected onto a
             tangent-plane basis direction.
         curvature: Normal curvature along the basis direction (from Euler's
-            formula). May be positive (convex) or negative (concave).
+            formula). May be negative (convex) or positive (concave).
         threshold: Skip correction when |k * p| < threshold (the flat
             approximation is already accurate).
 
@@ -585,169 +589,183 @@ def curvature_at_point(point_cloud, center_id, normal):
     return k1, k2, dir1, dir2, valid_pc
 
 
-def principal_curvatures(
-    point_cloud_base,
-    center_id,
-    n_dir,
-    neighbor_patch_frac=2.13,
-    weighted=True,
-    fit_intercept=True,
-):
-    """Compute principal curvatures from a point cloud.
+@dataclass
+class PrincipalCurvatures:
+    """Principal curvatures of a surface at a point, and their directions.
 
-    Computes the two principal curvatures of a 2D surface and the corresponding
-    principal directions.
+    Curvature is negative where the surface bends away from the surface normal. The
+    surface normal points out of the object, so convex surfaces have negative
+    curvatures and concave ones positive. PC1 is the larger signed value: on a convex
+    cylinder it is the zero curvature along the axis.
+    """
+
+    pc1_curvature: float
+    """Larger of the two signed curvatures, in 1/meters."""
+
+    pc2_curvature: float
+    """Smaller of the two signed curvatures, in 1/meters."""
+
+    pc1_direction: npt.NDArray[np.float64]
+    """Direction in which the surface has curvature `pc1_curvature`."""
+
+    pc2_direction: npt.NDArray[np.float64]
+    """Direction in which the surface has curvature `pc2_curvature`."""
+
+
+def principal_curvatures(
+    point_cloud: npt.NDArray[np.float64],
+    center_index: int,
+    surface_normal: npt.NDArray[np.float64],
+    neighbor_patch_frac: float = 2.13,
+    weighted: bool = True,
+) -> PrincipalCurvatures | None:
+    """Estimate the principal curvatures at the center of a sensor patch.
+
+    Fits a quadratic surface to the on-object points by least squares. With u and v
+    the coordinates in the plane perpendicular to the surface normal, measured from
+    the patch center, its height along the surface normal is
+
+        h(u, v) = h_0 + h_u * u + h_v * v
+                  + h_uu * u^2 / 2 + h_uv * u * v + h_vv * v^2 / 2
+
+    The coefficients are named after the derivatives they equal at u = v = 0: h_u and
+    h_v are the slopes, and h_uu, h_uv and h_vv say how the surface bends.
+
+    The curvatures are those of the fitted surface at u = v = 0. Its own normal there
+    can differ slightly from the given surface normal, so pc1_direction is projected
+    onto the plane perpendicular to the given one, and pc2_direction completes the
+    frame.
 
     Args:
-        point_cloud_base: Point cloud (2D numpy array) based on which the 2D
-            surface is approximated.
-        center_id: Center point around which the local curvature is estimated.
-        n_dir: Surface normal at the center point.
-        neighbor_patch_frac: Fraction of the patch width that defines the standard
-            deviation of the Gaussian distribution used to sample the weights;
-            this defines a local neighborhood for principal curvature computation.
-        weighted: Boolean flag that determines if regression is weighted.
-            The weighting scheme is defined in :func:`weight_matrix`.
-        fit_intercept: Boolean flag that determines whether to fit an intercept
-            term for the regression.
+        point_cloud: Points of the full square patch in row-major pixel order, with
+            shape (n_points, 4). Columns are x, y, z and a semantic ID that is
+            positive for points on an object.
+        center_index: Index of the patch's center point in the point cloud.
+        surface_normal: Unit surface normal at the center point.
+        neighbor_patch_frac: With `weighted`, the standard deviation of the Gaussian
+            weights is the patch width divided by this value.
+        weighted: Whether points near the center weigh more in the fit (see
+            `weight_matrix`).
 
     Returns:
-        k1: First principal curvature.
-        k2: Second principal curvature.
-        dir1: First principal direction.
-        dir2: Second principal direction.
+        The principal curvatures and their directions, or None if the patch does not
+        determine them: the patch center is off the object, or the on-object points
+        do not determine a unique surface. The surface normal, pc1_direction and
+        pc2_direction form a right-handed orthonormal frame.
     """
-    point_cloud = point_cloud_base.copy()
-    if point_cloud[center_id, 3] > 0:
-        # Make sure point positions are expressed relative to the center point
-        point_cloud[:, :3] -= point_cloud[center_id, :3]
+    is_center_on_object = point_cloud[center_index, 3] > 0
+    if not is_center_on_object:
+        logger.debug("Patch center is off the object: no valid principal curvatures.")
+        return None
 
-        # Filter out points that are not on the object
-        on_obj = point_cloud[:, 3] > 0
-        point_cloud = point_cloud[on_obj, :3]
+    is_on_object = point_cloud[:, 3] > 0
+    offsets = point_cloud[is_on_object, :3] - point_cloud[center_index, :3]
+    # Largest offset from the center along any axis.
+    length_scale = np.abs(offsets).max()
+    if length_scale == 0:
+        logger.debug("All points coincide: no valid principal curvatures.")
+        return None
+    # Fit in units of the length scale, so that the size of the patch does not matter.
+    offsets /= length_scale
 
-        # Find two directions u_dir and v_dir orthogonal to surface normal (n_dir):
-        # If n_dir's z coef is 0 then normal is pointing in (x,y) plane
-        u_dir = (
-            np.array([1.0, 0.0, -n_dir[0] / n_dir[2]])
-            if n_dir[2]
-            else np.array([0.0, 0.0, 1.0])
-        )
-        u_dir /= np.linalg.norm(u_dir)
-        v_dir = np.cross(n_dir, u_dir)
-        v_dir /= np.linalg.norm(v_dir)
+    tangent_frame = TangentFrame(surface_normal)
+    tangent_u, tangent_v = tangent_frame.basis_u, tangent_frame.basis_v
+    u = offsets @ tangent_u
+    v = offsets @ tangent_v
+    height = offsets @ surface_normal
 
-        # Project point coordinates onto local reference frame
-        u = np.matmul(point_cloud, u_dir)
-        v = np.matmul(point_cloud, v_dir)
-        n = np.matmul(point_cloud, n_dir)
+    weights = (
+        weight_matrix(point_cloud.shape[0], center_index, neighbor_patch_frac)
+        if weighted
+        else np.ones((point_cloud.shape[0], 1))
+    )
+    coefficients = _fit_quadratic_surface(u, v, height, weights[is_on_object, 0])
+    if coefficients is None:
+        logger.debug("Undetermined surface fit: no valid principal curvatures.")
+        return None
 
-        # Compute the basis functions (features) for quadratic regression (only
-        # Fit the intercept if fit_intercept = True)
-        # Quadratic equation: n = a * u^2 + b * v^2 + c * u * v + d * u + e * v (+ d)
-        n_features = 6 if fit_intercept else 5
-        x_mat = np.zeros((len(point_cloud), n_features))
-        x_mat[:, 0] = np.multiply(u, u)
-        x_mat[:, 1] = np.multiply(v, v)
-        x_mat[:, 2] = np.multiply(u, v)
-        x_mat[:, 3] = u
-        x_mat[:, 4] = v
-        if fit_intercept:
-            x_mat[:, 5] = np.ones(u.shape)
+    _, h_u, h_v, h_uu, h_uv, h_vv = coefficients
+    first_form, second_form = _fundamental_forms(h_u, h_v, h_uu, h_uv, h_vv)
+    # Solves second_form @ d = k * first_form @ d. Eigenvalues are in ascending order.
+    # Eigenvectors are (u, v) components of directions on the fitted surface.
+    eigenvalues, eigenvectors = scipy.linalg.eigh(second_form, first_form)
+    pc2_curvature, pc1_curvature = eigenvalues
+    pc1_u, pc1_v = eigenvectors[:, 1]
 
-        # Quadratic regression comes down to solving a linear system: A * u = b
-        # Expressions for A and b differ depending on if regression is weighted.
-        if weighted:
-            # Compute the weights for weighted least-square regression
-            n_points = on_obj.shape[0]
-            weights = weight_matrix(
-                n_points, center_id, neighbor_patch_frac=neighbor_patch_frac
-            )
-            weights = weights[on_obj, :]  # Filter off-object points
+    pc1_direction = normalize(pc1_u * tangent_u + pc1_v * tangent_v)
+    return PrincipalCurvatures(
+        pc1_curvature=pc1_curvature / length_scale,
+        pc2_curvature=pc2_curvature / length_scale,
+        pc1_direction=pc1_direction,
+        pc2_direction=np.cross(surface_normal, pc1_direction),
+    )
 
-            # Extract matrices for weighted least-squares regression.
-            # A = X.T * W * X and b = X.T * W * n
-            a_mat = np.matmul(x_mat.T, np.multiply(weights, x_mat))
-            b = np.matmul(x_mat.T, np.multiply(weights, n[:, np.newaxis]))
-        else:
-            # Extract matrices for non-weighted least-squares regression.
-            # A = X.T * X and b = X.T * n
-            a_mat = np.matmul(x_mat.T, x_mat)
-            b = np.matmul(x_mat.T, n[:, np.newaxis])
 
-        # Rarely, "a" can be singular, causing numpy to throw an error.
-        # This appears to be caused by the touch-sensor gathering observations that
-        # are largely off the object, but not entirely (e.g. <25% visible), resulting
-        # in a system with insufficient data to be solvable.
-        if non_singular_mat(a_mat):
-            # Step 2) do least-squares fit to get the parameters of the quadratic form
+def _fit_quadratic_surface(
+    u: npt.NDArray[np.float64],
+    v: npt.NDArray[np.float64],
+    height: npt.NDArray[np.float64],
+    weights: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64] | None:
+    """Fit a quadratic surface to points by weighted least squares.
 
-            # This call to `solve` returns a column vector, and newer versions of
-            # NumPy no longer do implicit conversions from single element arrays to
-            # scalars like we are doing below when setting `guv` and `buv`. Calling
-            # `ravel` gives us a view of the array as a row vector, making the elements
-            # scalar values.
-            params = np.linalg.solve(a_mat, b).ravel()
+    The coordinates should be of order 1, since the check for undetermined
+    coefficients compares terms of different degrees.
 
-            # Step 3) compute 1st and 2nd fundamental forms guv and buv:
-            # TODO: Extract improved surface normal estimate from fitted curve
-            guv = np.zeros((2, 2))
-            guv[0, 0] = 1 + params[3] * params[3]
-            guv[0, 1] = params[3] * params[4]
-            guv[1, 0] = guv[0, 1]
-            guv[1, 1] = 1 + params[4] * params[4]
+    Args:
+        u: First tangent-plane coordinate of each point, with shape (n_points,).
+        v: Second tangent-plane coordinate of each point.
+        height: Coordinate of each point along the surface normal.
+        weights: Non-negative weight of each point.
 
-            buv = np.zeros((2, 2))
-            buv[0, 0] = 2 * params[0]
-            buv[0, 1] = params[2]
-            buv[1, 0] = buv[0, 1]
-            buv[1, 1] = 2 * params[1]
+    Returns:
+        Coefficients h_0, h_u, h_v, h_uu, h_uv and h_vv (see `principal_curvatures`),
+        or None if the points do not determine them uniquely. That is the case when
+        there are fewer than six points, or when they all lie on one conic, such as
+        one or two lines.
+    """
+    # The constant term lets the surface miss the center point, whose own noise would
+    # otherwise bend the whole fit.
+    basis_values = [np.ones_like(u), u, v, u * u / 2, u * v, v * v / 2]
+    terms = np.column_stack(basis_values)
 
-            # Step 4) compute the principle curvatures and directions:
-            # TODO: here convex PCs are negative but I think they should be positive
-            m = np.linalg.inv(guv).dot(buv)
+    # Weighted least squares: solve (X^T W X) coefficients = X^T W height.
+    weighted_terms = terms.T * weights
+    normal_matrix = weighted_terms @ terms
+    rank = np.linalg.matrix_rank(
+        normal_matrix, rtol=MIN_RELATIVE_EIGENVALUE, hermitian=True
+    )
+    if rank < len(basis_values):
+        return None
+    return np.linalg.solve(normal_matrix, weighted_terms @ height)
 
-            # Solve the symmetric-definite generalized eigenvalue problem:
-            #
-            #     buv @ v = k * guv @ v
-            #
-            # `buv` is real symmetric and `guv` is real symmetric positive
-            # definite, so the generalized spectral theorem guarantees real
-            # eigenvalues and a complete basis of real eigenvectors.
-            eigval, eigvec = np.linalg.eig(m)
 
-            # Order principal curvatures from largest to smallest.
-            assert np.isreal(eigval).all() and np.isreal(eigvec).all()
-            eigval = np.real(eigval)
-            eigvec = np.real(eigvec)
-            idx = eigval.argsort()[::-1]
-            eigval_sorted = eigval[idx]
-            eigvec_sorted = eigvec[:, idx]
+def _fundamental_forms(
+    h_u: float, h_v: float, h_uu: float, h_uv: float, h_vv: float
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Return the fundamental forms of a quadratic surface at u = v = 0.
 
-            k1 = eigval_sorted[0]
-            k2 = eigval_sorted[1]
+    The first form measures lengths and angles on the surface, the second how the
+    surface bends. The principal curvatures k and directions d solve
+    second @ d = k * first @ d.
 
-            # TODO: sometimes dir1 and dir2 are not orthogonal, why?
-            # Principal directions in the same coordinate frame as points:
-            pc1_dir = eigvec_sorted[0, 0] * u_dir + eigvec_sorted[1, 0] * v_dir
-            pc2_dir = eigvec_sorted[0, 1] * u_dir + eigvec_sorted[1, 1] * v_dir
-            if get_right_hand_angle(pc1_dir, pc2_dir, n_dir) < 0:
-                # Always have dir2 point to the righthand side of dir1
-                pc2_dir = -pc2_dir
-            valid_pc = True
+    Reference:
+        Definitions: https://math.uchicago.edu/~may/REU2012/REUPapers/Chase.pdf
+        Intuition: https://math.stackexchange.com/questions/757392/first-and-second-fundamental-form-intuition
 
-        else:
-            k1, k2, pc1_dir, pc2_dir = 0, 0, [0, 0, 0], [0, 0, 0]
-            valid_pc = False
-            logger.debug(
-                "Warning : Singular matrix encountered in get-curvature-at-point!"
-            )
+    Args:
+        h_u: Slope of the surface's height along u.
+        h_v: Slope along v.
+        h_uu: Second derivative of the height along u.
+        h_uv: Mixed second derivative.
+        h_vv: Second derivative along v.
 
-    else:
-        k1, k2, pc1_dir, pc2_dir = 0, 0, [0, 0, 0], [0, 0, 0]
-        valid_pc = False
-
-    return k1, k2, pc1_dir, pc2_dir, valid_pc
+    Returns:
+        The first and second fundamental forms, each of shape (2, 2).
+    """
+    first_form = np.array([[1 + h_u**2, h_u * h_v], [h_u * h_v, 1 + h_v**2]])
+    second_form = np.array([[h_uu, h_uv], [h_uv, h_vv]]) / np.sqrt(1 + h_u**2 + h_v**2)
+    return first_form, second_form
 
 
 def on_object_points_near_center(
