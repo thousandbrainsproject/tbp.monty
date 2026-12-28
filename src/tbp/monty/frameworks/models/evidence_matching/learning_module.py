@@ -1159,14 +1159,12 @@ class EvidenceGraphLM(GraphLM):
             logger.info("All hypothesis spaces are empty. No possible matches.")
             return []
 
-        # median_ge = np.median(graph_evidences)
         mean_ge = np.mean(graph_evidences)
         max_ge = np.max(graph_evidences)
         std_ge = np.std(graph_evidences)
 
         if (std_ge > 0.1) or (max_ge < 0):
             # If all evidences are below 0, return no possible objects
-            # th = max_ge - std_ge if max_ge > 0 else 0
             x_percent_of_max = (
                 max_ge / 100 * self.x_percent_threshold * x_percent_scale_factor
             )
