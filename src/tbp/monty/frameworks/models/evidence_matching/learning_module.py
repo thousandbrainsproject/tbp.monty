@@ -1174,17 +1174,18 @@ class EvidenceGraphLM(GraphLM):
         max_graph_evidence = np.max(graph_evidences)
         std_graph_evidence = np.std(graph_evidences)
 
-        if (std_graph_evidence > 0.1) or (max_graph_evidence < 0):
-            # If all evidences are below 0, return no possible objects
+        if max_graph_evidence < 0:
+            logger.debug(f"All evidences are negative: {graph_evidences}")
+            return []
+
+        if std_graph_evidence > 0.1:
             x_percent_of_max = (
                 max_graph_evidence
                 / 100
                 * self.x_percent_threshold
                 * x_percent_scale_factor
             )
-            threshold = (
-                max_graph_evidence - x_percent_of_max if max_graph_evidence > 0 else 0
-            )
+            threshold = max_graph_evidence - x_percent_of_max
             possible_matches = [
                 graph_ids[i]
                 for i, graph_evidence in enumerate(graph_evidences)
