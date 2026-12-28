@@ -4,7 +4,7 @@ defaults:
   - /monty: graph
   - /monty/motor_system: surface
   - /monty/learning_module: evidence_1lm_nn5_no_bursting
-  - /monty/sensor_module: camera_surf_noise_raw1
+  - /monty/sensor_module: camera_surf_noise_raw0
   - /monty/connectivity: 1lm_1sm
   - /environment: mujoco_ycb_surf_agent
   - /env_interface: train_distinctobj_random
