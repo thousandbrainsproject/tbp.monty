@@ -1,13 +1,13 @@
 Experiment,Correct (%)|align right,Used MLH (%)|align right,Num Match Steps|align right,Rotation Error (degrees)|align right,Run Time (mins)|align right,Episode Run Time (s)|align right,Num Episodes|hidden
-base_config_10distinctobj_dist_agent,100.00,0.00,29,10.22,2,2,140
-base_config_10distinctobj_surf_agent,100.00,0.00,28,5.60,2,4,140
-randrot_noise_10distinctobj_dist_agent,100.00,0.00,28,14.36,2,3,100
-randrot_noise_10distinctobj_dist_on_distm,100.00,0.00,29,7.04,2,3,100
-randrot_noise_10distinctobj_vocus_on_vocusm,100.00,0.00,27,12.28,3,11,100
-randrot_noise_10distinctobj_surf_agent,100.00,2.00,28,14.69,3,8,100
-randrot_10distinctobj_surf_agent,100.00,0.00,28,8.42,2,4,100
-randrot_noise_10distinctobj_5lms_dist_agent,100.00,0.00,36,32.40,3,11,100
-base_10simobj_surf_agent,100.00,2.14,45,1.90,3,6,140
-randrot_noise_10simobj_dist_agent,99.00,21.00,156,22.24,2,10,100
-randrot_noise_10simobj_surf_agent,99.00,21.00,134,17.22,5,30,100
-randomrot_rawnoise_10distinctobj_surf_agent,89.00,0.00,29,49.65,2,10,100
+base_config_10distinctobj_dist_agent,99.29,0.00,28,9.13,2,2,140
+base_config_10distinctobj_surf_agent,100.00,0.00,27,5.05,2,4,140
+randrot_noise_10distinctobj_dist_agent,100.00,0.00,29,18.64,2,3,100
+randrot_noise_10distinctobj_dist_on_distm,100.00,1.00,34,8.18,2,3,100
+randrot_noise_10distinctobj_vocus_on_vocusm,100.00,0.00,27,13.46,3,11,100
+randrot_noise_10distinctobj_surf_agent,100.00,0.00,29,11.04,2,8,100
+randrot_10distinctobj_surf_agent,100.00,0.00,29,5.53,2,5,100
+randrot_noise_10distinctobj_5lms_dist_agent,100.00,0.00,35,34.53,2,10,100
+base_10simobj_surf_agent,99.29,1.43,45,4.44,3,7,140
+randrot_noise_10simobj_dist_agent,98.00,25.00,168,21.07,2,9,100
+randrot_noise_10simobj_surf_agent,99.00,21.00,141,15.15,5,33,100
+randomrot_rawnoise_10distinctobj_surf_agent,92.00,0.00,30,60.67,2,9,100

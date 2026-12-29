@@ -1,6 +1,6 @@
 Experiment,Correct (%)|align right,Used MLH (%)|align right,Num Match Steps|align right,Rotation Error (degrees)|align right,Run Time (mins)|align right,Episode Run Time (s)|align right,Num Episodes|hidden
-base_77obj_dist_agent,97.84,7.36,67,14.21,8,16,231
-base_77obj_surf_agent,100.00,3.03,43,3.65,7,14,231
-randrot_noise_77obj_dist_agent,93.51,16.45,117,30.62,14,35,231
-randrot_noise_77obj_surf_agent,99.13,16.45,91,13.80,15,39,231
-randrot_noise_77obj_5lms_dist_agent,92.21,1.30,42,34.41,9,65,77
+base_77obj_dist_agent,98.70,7.36,70,14.06,8,16,231
+base_77obj_surf_agent,100.00,3.90,49,2.98,9,17,231
+randrot_noise_77obj_dist_agent,94.37,14.72,115,24.86,13,33,231
+randrot_noise_77obj_surf_agent,99.57,14.29,91,14.85,13,37,231
+randrot_noise_77obj_5lms_dist_agent,92.21,0.00,35,33.33,8,63,77

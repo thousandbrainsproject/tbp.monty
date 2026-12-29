@@ -293,7 +293,7 @@ class GraphLM(LearningModule):
     possible_paths: dict[str, Any]
     detected_rotation_r: Rotation | None
     primary_target: str | None
-    terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"] | None
+    terminal_state: Literal["match", "no_match", "time_out"] | None
 
     def __init__(self, initialize_base_modules: bool = True) -> None:
         """Initialize general Learning Module based on graphs.
