@@ -826,7 +826,7 @@ class EvidenceLMTest(BaseGraphTest):
 
 
 MAX_MATCH_DISTANCE = 0.01
-TERMINAL_STATES = [None, "match", "no_match", "time_out", "pose_time_out"]
+TERMINAL_STATES = [None, "match", "no_match", "time_out"]
 
 terminal_states = st.sampled_from(TERMINAL_STATES)
 
@@ -838,7 +838,7 @@ not_match_terminal_states = st.sampled_from(
 @dataclass
 class GatingCase:
     on_object: bool
-    terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"] | None
+    terminal_state: Literal["match", "no_match", "time_out"] | None
     mlh_on_model: bool
 
 

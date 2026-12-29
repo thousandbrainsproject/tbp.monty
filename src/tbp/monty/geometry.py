@@ -15,7 +15,7 @@ import numpy as np
 import numpy.typing as npt
 from scipy.spatial.transform import Rotation as ScipyRotation
 
-from tbp.monty.math import ROTATION_TOLERANCE_RADIANS
+from tbp.monty.math import DEFAULT_TOLERANCE, ROTATION_TOLERANCE_RADIANS
 
 
 def to_scalar_last(wxyz: npt.ArrayLike) -> npt.NDArray[np.float64]:
@@ -370,18 +370,32 @@ class SurfaceNormal:
 
 @dataclass
 class SurfacePoseVectors:
-    """Surface normal, and two principal curvature vectors."""
+    """Surface normal, and two principal curvature vectors.
+
+    Raises:
+        ValueError: If `value` is not a proper rotation matrix.
+    """
 
     value: npt.NDArray[np.float64]
     """
     Rotation Matrix of shape (3, 3) containing [surface_normal, principal_curvature_1,
     principal_curvature_2]
 
-    These are in row-major order, and in [z (SN), x (PC1), y (PC2)] order. This should
-    be a proper Rotation matrix (i.e. Determinant = 1 &&  Vectors are Orthonormal). This
-    class does not validate for proper Rotation matrix, and we do create invalid
-    instances.
+    These are in row-major order, and in [z (SN), x (PC1), y (PC2)] order. This is a
+    proper Rotation matrix (i.e. determinant = 1 and vectors are orthonormal).
     """
+
+    def __post_init__(self) -> None:
+        if self.value.shape != (3, 3):
+            raise ValueError(
+                f"Pose vectors must have shape (3, 3) but have {self.value.shape}"
+            )
+        if not np.allclose(
+            self.value @ self.value.T, np.eye(3), rtol=0, atol=DEFAULT_TOLERANCE
+        ):
+            raise ValueError(f"Pose vectors must be orthonormal but are {self.value}")
+        if not np.isclose(np.linalg.det(self.value), 1.0):
+            raise ValueError(f"Pose vectors must be right-handed but are {self.value}")
 
     @property
     def surface_normal(self) -> npt.NDArray[np.float64]:

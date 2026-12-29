@@ -1132,20 +1132,29 @@ class EvidenceGraphLM(GraphLM):
                     )
                     self.feature_weights[input_channel][key] = default_weights
 
-    def _threshold_possible_matches(self, x_percent_scale_factor=1.0):
-        """Return possible matches based on evidence threshold.
+    def _threshold_possible_matches(
+        self, x_percent_scale_factor: float = 1.0
+    ) -> list[str]:
+        """Return the objects that are still possible given their evidence.
+
+        An object's evidence is the highest evidence of any of its hypotheses. Objects
+        without hypotheses are never possible matches. Objects with at least one
+        hypothesis are compared by their evidence:
+
+        - If the evidences differ clearly between objects (standard deviation above
+          0.1), an object stays possible if its evidence is greater than the highest
+          evidence minus `x_percent_threshold` percent of it. If the highest evidence
+          is not positive, no object stays possible.
+        - If the evidences are about equal, all objects stay possible, unless all
+          evidences are negative, in which case none do.
 
         Args:
-            x_percent_scale_factor: If desired, can check possible matches using a
-                scaled threshold; can be used to e.g. check whether hypothesis-testing
-                policy should focus on discriminating a single object's pose, vs.
-                between different object IDs, when we are half-way to the threshold
-                required for classification; "mod" --> modifier
-                By default set to identity and has no effect
-                Should be bounded 0:1.0
+            x_percent_scale_factor: Multiplier on `x_percent_threshold`. The default
+                of 1.0 leaves it unchanged. A smaller value narrows the margin below
+                the highest evidence, so fewer objects stay possible. Range: [0, 1].
 
         Returns:
-            The possible matches.
+            The graph IDs of the possible objects.
         """
         if len(self.graph_memory) == 0:
             logger.info("no objects in memory yet.")
@@ -1157,36 +1166,40 @@ class EvidenceGraphLM(GraphLM):
             logger.info("All hypothesis spaces are empty. No possible matches.")
             return []
 
-        # median_ge = np.median(graph_evidences)
-        mean_ge = np.mean(graph_evidences)
-        max_ge = np.max(graph_evidences)
-        std_ge = np.std(graph_evidences)
+        mean_graph_evidence = np.mean(graph_evidences)
+        max_graph_evidence = np.max(graph_evidences)
+        std_graph_evidence = np.std(graph_evidences)
 
-        if (std_ge > 0.1) or (max_ge < 0):
-            # If all evidences are below 0, return no possible objects
-            # th = max_ge - std_ge if max_ge > 0 else 0
+        if max_graph_evidence < 0:
+            logger.debug(f"All evidences are negative: {graph_evidences}")
+            return []
+
+        if std_graph_evidence > 0.1:
             x_percent_of_max = (
-                max_ge / 100 * self.x_percent_threshold * x_percent_scale_factor
+                max_graph_evidence
+                / 100
+                * self.x_percent_threshold
+                * x_percent_scale_factor
             )
-            th = max_ge - x_percent_of_max if max_ge > 0 else 0
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge > th]
+            threshold = max_graph_evidence - x_percent_of_max
+            possible_matches = [
+                graph_ids[i]
+                for i, graph_evidence in enumerate(graph_evidences)
+                if graph_evidence > threshold
+            ]
             logger.debug(f"evidences for each object: {graph_evidences}")
             logger.debug(
-                f"mean evidence: {np.round(mean_ge, 3)}, std: {np.round(std_ge, 3)}"
-                f" -> th={th}"
+                f"mean evidence: {np.round(mean_graph_evidence, 3)}, "
+                f"std: {np.round(std_graph_evidence, 3)} -> threshold={threshold}"
             )
-        elif len(self.graph_memory) == 1:
-            # Making it a bit more explicit what happens if we only have one graph
-            # in memory. In this case we basically recognize the object if the evidence
-            # is > object_evidence_threshold and we have resolved a pose.
-            # NOTE: This may not be the best way to handle this and can cause problems
-            # when learning from scratch.
-            # TODO: Figure out a better way to deal with incomplete and few objects in
-            # memory
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge >= 0]
-        else:  # objects are about equally likely
-            pm = graph_ids
-        return pm
+            return possible_matches
+
+        # NOTE: A single object always ends up here, since the standard deviation of
+        # one value is 0. It stays possible unless its evidence is negative, which can
+        # cause problems when learning from scratch.
+        # TODO: Figure out a better way to deal with incomplete and few objects in
+        # memory
+        return graph_ids
 
     def _get_mlh_dict_from_id(self, graph_id, mlh_id):
         """Return dict with mlh information for given graph_id and mlh_id.
