@@ -450,7 +450,9 @@ class ActionsTest(TestCase):
         # should match the Law of Cosines.
         a, b = left_distance, forward_distance
         theta = np.deg2rad(90 - delta_theta)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(theta))
+        # Rounding can make the squared distance slightly negative when it's near 0.
+        squared_distance = max(a**2 + b**2 - 2 * a * b * np.cos(theta), 0.0)
+        expected_distance = np.sqrt(squared_distance)
         np.testing.assert_allclose(
             np.linalg.norm(agent_pos),
             expected_distance,
@@ -505,7 +507,9 @@ class ActionsTest(TestCase):
         # should match the Law of Cosines.
         a, b = down_distance, forward_distance
         phi = np.deg2rad(90 - delta_phi)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(phi))
+        # Rounding can make the squared distance slightly negative when it's near 0.
+        squared_distance = max(a**2 + b**2 - 2 * a * b * np.cos(phi), 0.0)
+        expected_distance = np.sqrt(squared_distance)
         np.testing.assert_allclose(
             np.linalg.norm(agent_pos),
             expected_distance,
