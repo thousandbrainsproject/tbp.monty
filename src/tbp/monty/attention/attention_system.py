@@ -41,6 +41,10 @@ class FilteredGoals:
 
 
 class AttentionSystem(Protocol):
+    def step(self) -> None:
+        """Steps the attention system prior to any filtering."""
+        ...
+
     def filter_sm_percepts(
         self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
     ) -> dict[str, Message]:
@@ -82,6 +86,9 @@ class AttentionSystem(Protocol):
 
 
 class NoopAttentionSystem(AttentionSystem):
+    def step(self) -> None:
+        pass
+
     def filter_sm_percepts(
         self,
         sm_percepts: dict[str, Message],
@@ -150,6 +157,10 @@ class DefaultAttentionSystem(AttentionSystem):
             return VoxelGrid.from_pandas(grid.voxel_size, data[~expiring])
         return grid
 
+    def step(self) -> None:
+        self._decay(self._grid)
+        self._grid = DefaultAttentionSystem.expire(self._grid)
+
     def filter_sm_percepts(
         self,
         sm_percepts: dict[str, Message],
@@ -157,9 +168,6 @@ class DefaultAttentionSystem(AttentionSystem):
     ) -> dict[str, Message]:
         proposed_grid = self._voxelize_attention_regions(regions)
         self._telemetry.proposed_grid(proposed_grid)
-
-        self._decay(self._grid)
-        self._grid = DefaultAttentionSystem.expire(self._grid)
 
         self._grid = self._merge(self._grid, proposed_grid)
         self._telemetry.grid(self._grid)

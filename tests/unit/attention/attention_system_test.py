@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import unittest
 from collections.abc import Collection
-from unittest.mock import ANY, MagicMock, patch, sentinel
+from unittest.mock import MagicMock, patch, sentinel
 
 import hypothesis
 import pandas as pd
@@ -191,6 +191,27 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         pd.testing.assert_frame_equal(grid.to_pandas(), voxel_grid.to_pandas())
         self.assertEqual(grid.voxel_size, voxel_grid.voxel_size)
 
+    def test_step_decays_current_grid(
+        self,
+    ) -> None:
+        mock_decay = MagicMock()
+        system = DefaultAttentionSystem(decay=mock_decay)
+        current_grid = system._grid
+
+        system.step()
+
+        mock_decay.assert_called_once_with(current_grid)
+
+    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
+    def test_step_expires_current_grid(self, mock_expire: MagicMock) -> None:
+        mock_merge = MagicMock()
+        system = DefaultAttentionSystem(merge=mock_merge)
+        current_grid = system._grid
+
+        system.step()
+
+        mock_expire.assert_called_once_with(current_grid)
+
     @given(sm_percepts=sm_percepts(), regions=attention_regions())
     def test_filter_sm_percepts_does_not_filter_out_any_percepts(
         self, sm_percepts: dict[str, Message], regions: list[AttentionRegion]
@@ -235,47 +256,18 @@ class DefaultAttentionSystemTest(unittest.TestCase):
         )
 
     @given(regions=attention_regions())
-    def test_filter_sm_percepts_decays_current_grid(
-        self,
-        regions: list[AttentionRegion],
-    ) -> None:
-        mock_decay = MagicMock()
-        system = DefaultAttentionSystem(decay=mock_decay)
-        current_grid = system._grid
-
-        system.filter_sm_percepts(MagicMock(), regions)
-
-        mock_decay.assert_called_once_with(current_grid)
-
-    @given(regions=attention_regions())
-    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
-    def test_filter_sm_percepts_expires_current_grid(
-        self, mock_expire: MagicMock, regions: list[AttentionRegion]
-    ) -> None:
-        mock_merge = MagicMock()
-        system = DefaultAttentionSystem(merge=mock_merge)
-        current_grid = system._grid
-
-        system.filter_sm_percepts(MagicMock(), regions)
-
-        mock_expire.assert_called_once_with(current_grid)
-        mock_merge.assert_called_once_with(mock_expire.return_value, ANY)
-
-    @given(regions=attention_regions())
-    @patch("tbp.monty.attention.attention_system.DefaultAttentionSystem.expire")
     @patch(
         "tbp.monty.attention.attention_system.DefaultAttentionSystem._voxelize_attention_regions"
     )
     def test_filter_sm_percepts_merges_current_grid_with_proposed_grid(
         self,
         mock_voxelize_attention_regions: MagicMock,
-        mock_expire: MagicMock,
         regions: list[AttentionRegion],
     ) -> None:
         mock_merge = MagicMock()
         system = DefaultAttentionSystem(merge=mock_merge)
+        system._grid = sentinel.current_grid
         mock_voxelize_attention_regions.return_value = sentinel.proposed_grid
-        mock_expire.return_value = sentinel.current_grid
 
         system.filter_sm_percepts(MagicMock(), regions)
 
