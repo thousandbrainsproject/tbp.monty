@@ -195,10 +195,15 @@ class TheoreticalLimitLMLoggingMixin:
         object with the ground truth rotation of the target object.
 
         Returns:
-            The rotation error (in radians).
+            The rotation error (in radians), or -1 if the target object has no
+            hypotheses.
         """
         assert isinstance(self, EvidenceGraphLM)
 
-        obj_rotation = self.get_mlh_for_object(self.primary_target)["rotation"].inv()
+        mlh = self.mlh_for_object(self.primary_target)
+        if mlh is None:
+            return -1
+
+        obj_rotation = mlh["rotation"].inv()
         target_rotation = Rotation.from_quat(self.primary_target_rotation_quat)
         return compute_pose_error(obj_rotation, target_rotation)

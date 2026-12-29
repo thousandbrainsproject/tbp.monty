@@ -657,7 +657,7 @@ class EvidenceGraphLM(GraphLM):
             mlh["location"] = self._hypotheses[graph_id].locations[mlh["mlh_id"]]
         return mlh
 
-    def get_mlh_for_object(self, object_id):
+    def mlh_for_object(self, object_id: str) -> dict[str, Any] | None:
         """Get mlh for a specific object ID.
 
         Note:
@@ -665,9 +665,13 @@ class EvidenceGraphLM(GraphLM):
             and not any other object, it is better to use self.current_mlh
 
         Returns:
-            The most likely hypothesis for the object ID.
+            The most likely hypothesis for the object ID, or None if the object has no
+            hypotheses.
         """
-        return self._calculate_most_likely_hypothesis(object_id)
+        evidence = self._hypotheses[object_id].evidence
+        if len(evidence) == 0:
+            return None
+        return self._get_mlh_dict_from_id(object_id, np.argmax(evidence))
 
     def get_top_two_mlh_ids(self):
         """Retrieve the two most likely object IDs for this LM.
@@ -711,7 +715,7 @@ class EvidenceGraphLM(GraphLM):
 
     def get_top_two_pose_hypotheses_for_graph_id(self, graph_id):
         """Return top two hypotheses for a given graph_id."""
-        mlh_for_graph = self._calculate_most_likely_hypothesis(graph_id)
+        mlh_for_graph = self.mlh_for_object(graph_id)
         second_mlh_id = np.argsort(self._hypotheses[graph_id].evidence)[-2]
         second_mlh = self._get_mlh_dict_from_id(graph_id, second_mlh_id)
         return mlh_for_graph, second_mlh
@@ -1221,35 +1225,27 @@ class EvidenceGraphLM(GraphLM):
             "evidence": graph_hyps.evidence[mlh_id],
         }
 
-    def _calculate_most_likely_hypothesis(self, graph_id=None):
-        """Return pose with highest evidence count.
+    def _calculate_most_likely_hypothesis(self) -> dict[str, Any]:
+        """Find the hypothesis with the highest evidence across all objects.
 
-        Args:
-            graph_id: If provided, find mlh pose for this object. If graph_id is None
-                look through all objects and finds most likely one.
-
-        Returns dict with keys: graph_id, mlh_id, location, rotation, scale, evidence
+        Returns:
+            dict with keys: graph_id, mlh_id, location, rotation, scale, evidence. If
+            no object has any hypotheses, this is a copy of the current MLH with
+            `graph_id` set to "new_object0" and `mlh_id` set to None.
         """
-        mlh = {}
-        if graph_id is not None:
+        mlh: dict[str, Any] = {}
+        highest_evidence_so_far = -np.inf
+        for graph_id in self.get_all_known_object_ids():
             graph_evidence = self._hypotheses[graph_id].evidence
             if len(graph_evidence):
                 mlh_id = np.argmax(graph_evidence)
-                mlh = self._get_mlh_dict_from_id(graph_id, mlh_id)
-        else:
-            highest_evidence_so_far = -np.inf
-            for next_graph_id in self.get_all_known_object_ids():
-                graph_evidence = self._hypotheses[next_graph_id].evidence
-                if len(graph_evidence):
-                    mlh_id = np.argmax(graph_evidence)
-                    evidence = graph_evidence[mlh_id]
-                    if evidence > highest_evidence_so_far:
-                        mlh = self._get_mlh_dict_from_id(next_graph_id, mlh_id)
-                        highest_evidence_so_far = evidence
+                evidence = graph_evidence[mlh_id]
+                if evidence > highest_evidence_so_far:
+                    mlh = self._get_mlh_dict_from_id(graph_id, mlh_id)
+                    highest_evidence_so_far = evidence
 
         if not mlh:  # No objects in memory
-            mlh = self.current_mlh
-            mlh["graph_id"] = "new_object0"
+            mlh = {**self.current_mlh, "graph_id": "new_object0", "mlh_id": None}
         logger.info(
             f"current most likely hypothesis: {mlh['graph_id']} "
             f"with evidence {np.round(mlh['evidence'], 2)}"

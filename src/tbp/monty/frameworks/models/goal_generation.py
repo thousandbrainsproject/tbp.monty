@@ -540,10 +540,13 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
 
         top_id, second_id = self.parent_lm.get_top_two_mlh_ids()
 
-        top_mlh = self.parent_lm.get_mlh_for_object(top_id)
+        top_mlh = self.parent_lm.mlh_for_object(top_id)
         # Determine the second most-likely object for saving to history, even if we
-        # are going to focus on pose mismatch
-        second_mlh_object = self.parent_lm.get_mlh_for_object(second_id)
+        # are going to focus on pose mismatch. There is no second object when only one
+        # object has hypotheses, so we save the top one twice.
+        second_mlh_object = (
+            top_mlh if second_id is None else self.parent_lm.mlh_for_object(second_id)
+        )
 
         sensor_channel_name = self.parent_lm.buffer.get_first_sensory_input_channel()
 
