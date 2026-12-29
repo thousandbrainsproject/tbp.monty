@@ -22,6 +22,7 @@ from omegaconf import OmegaConf
 
 from tbp.monty.cmp import Message
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
+from tbp.monty.frameworks.models.evidence_matching.hypotheses import Hypotheses
 from tbp.monty.frameworks.models.evidence_matching.learning_module import (
     EvidenceGraphLM,
 )
@@ -926,6 +927,27 @@ class GetOutputTest(unittest.TestCase):
         message = lm.get_output()
 
         self.assertFalse(message.pass_message)
+
+
+class MostLikelyHypothesisTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+        self.lm._hypotheses = {"mug": Hypotheses.empty()}
+
+    def test_mlh_for_object_is_none_when_object_has_no_hypotheses(self) -> None:
+        self.assertIsNone(self.lm.mlh_for_object("mug"))
+
+    def test_mlh_is_new_object_when_no_object_has_hypotheses(self) -> None:
+        self.lm.graph_memory = MagicMock()
+        self.lm.graph_memory.get_memory_ids.return_value = ["mug"]
+        self.lm.current_mlh = {**self.lm.current_mlh, "graph_id": "mug", "mlh_id": 2}
+
+        mlh = self.lm._calculate_most_likely_hypothesis()
+
+        self.assertEqual(mlh["graph_id"], "new_object0")
+        self.assertIsNone(mlh["mlh_id"])
 
 
 distances_within_max_match = st.floats(min_value=0.0, max_value=MAX_MATCH_DISTANCE)
