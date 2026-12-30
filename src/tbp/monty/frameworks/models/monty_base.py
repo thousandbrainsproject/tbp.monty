@@ -266,21 +266,10 @@ class MontyBase(Monty):
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
         self.attention_filter_sm_percepts()
-
-        # This exists here to reproduce contemporary benchmark behavior. When this is
-        # removed, the lower-level to higher-level messaging will be off-by-one step.
-        # That is, higher-level learning module will receive messages one step late
-        # compared to the sensor modules. The code prior to this refactor special-cased
-        # this.
-        #
-        # TODO: Do something more principled with message propagation between levels.
-        self._lm_percepts = {
-            lm.learning_module_id: p
-            for lm in self.learning_modules
-            if (p := lm.get_output()) is not None and p.pass_message
-        }
-
         self.path_integrate()
+        # Send after path integration so that the messages learning modules receive from
+        # each other reflect the current sensor location, not the previous step's.
+        self.learning_modules_send(ctx)
         for step in range(self._recurrent_steps):
             is_first_step = step == 0
             self.learning_modules_receive(ctx, include_sm_percepts=is_first_step)

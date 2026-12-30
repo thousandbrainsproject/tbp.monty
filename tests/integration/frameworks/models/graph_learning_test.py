@@ -987,6 +987,7 @@ class GraphLearningTest(BaseGraphTest):
                             monty._sm_percepts[sensor_module_id] = percept
                     monty.attention_filter_sm_percepts()
                     monty.path_integrate()
+                    monty.learning_modules_send(ctx)
                     for step_ in range(1):
                         is_first_step = step_ == 0
                         monty.learning_modules_receive(
