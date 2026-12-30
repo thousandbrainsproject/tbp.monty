@@ -430,21 +430,17 @@ class GraphLM(LearningModule):
         else:
             logger.debug("we have not moved yet.")
 
-        feature_percepts = [p for p in percepts if p.process_features_in_lm]
-
         displacement = (
             self.buffer.current_displacement() if first_movement_detected else None
         )
-        result = self._matcher.match(
-            ctx, feature_percepts, self._hypotheses, displacement
-        )
+        result = self._matcher.match(ctx, percepts, self._hypotheses, displacement)
         self._store_match_result(result)
 
         if len(result.possible_matches) == 0:
             self.set_individual_ts(terminal_state="no_match")
 
         if self.gsg is not None:
-            self.gsg.step(ctx, feature_percepts)
+            self.gsg.step(ctx, percepts)
 
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
