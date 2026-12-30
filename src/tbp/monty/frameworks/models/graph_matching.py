@@ -293,7 +293,7 @@ class GraphLM(LearningModule):
     possible_paths: dict[str, Any]
     detected_rotation_r: Rotation | None
     primary_target: str | None
-    terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"] | None
+    terminal_state: Literal["match", "no_match", "time_out"] | None
 
     def __init__(self, initialize_base_modules: bool = True) -> None:
         """Initialize general Learning Module based on graphs.
@@ -402,6 +402,24 @@ class GraphLM(LearningModule):
             self.add_lm_processing_to_buffer_stats(lm_processed=True)
             return
 
+        self._match(ctx, percepts, first_movement_detected=first_movement_detected)
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def _match(
+        self,
+        ctx: RuntimeContext,
+        percepts: Collection[Message],
+        *,
+        first_movement_detected: bool,
+    ) -> None:
+        """Perform matching based on the current percepts and movement status.
+
+        Args:
+            ctx: The runtime context for the current step.
+            percepts: The percepts to consider for matching.
+            first_movement_detected: Whether the agent has moved since the last reset.
+        """
         if first_movement_detected:
             logger.debug("performing matching step.")
         else:
@@ -424,8 +442,6 @@ class GraphLM(LearningModule):
 
         # TODO: Fix voting, currently there is no common voting message format
         #       This is where voting handling would go.
-
-        self.add_lm_processing_to_buffer_stats(lm_processed=True)
 
     def send(
         self,
@@ -585,14 +601,16 @@ class GraphLM(LearningModule):
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         self.mode = mode
 
-    def set_detected_object(self, terminal_state):
+    def set_detected_object(
+        self, terminal_state: Literal["match", "no_match"] | None
+    ) -> None:
         """Set the current graph ID.
 
         If we didn't recognize the object this will be new_object{n} where n is
         len(graph_memory) + 1. Otherwise it is the id of the graph that we recognized.
-        If we timed out it is None and we will not update the graph memory.
         """
         self.terminal_state = terminal_state
+        logger.debug(f"terminal state: {terminal_state}")
         if terminal_state is None:  # at beginning of episode
             graph_id = None
         elif (terminal_state == "no_match") or len(self.get_possible_matches()) == 0:
@@ -725,7 +743,7 @@ class GraphLM(LearningModule):
     # ------------------ Logging & Saving ----------------------
 
     def set_individual_ts(
-        self, terminal_state: Literal["match", "no_match", "pose_time_out", "time_out"]
+        self, terminal_state: Literal["match", "no_match"] | None
     ) -> None:
         logger.info(
             f"Setting terminal state of {self.learning_module_id} to {terminal_state}"

@@ -39,7 +39,7 @@ from tbp.monty.frameworks.utils.spatial_arithmetics import (
     get_angle,
     rotate_pose_vectors,
 )
-from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tbp.monty.geometry import Rotation, SurfaceNormal, SurfacePoseVectors
 from tbp.monty.memento import Memento
 from tbp.monty.observations import SensorObservation
 
@@ -285,25 +285,39 @@ class ObservationProcessor:
             obs_3d, sensor_frame_data, center_id, cam_to_world
         )
 
-        k1, k2, dir1, dir2, valid_pc = principal_curvatures(
-            obs_3d, center_id, surface_normal, weighted=self._weight_curvature
+        curvatures = (
+            principal_curvatures(
+                obs_3d, center_id, surface_normal, weighted=self._weight_curvature
+            )
+            if valid_sn
+            else None
         )
-        # TODO: test using log curvatures instead
-        if np.abs(k1 - k2) < self._pc1_is_pc2_threshold:
+        valid_signals = curvatures is not None
+        if not valid_signals:
+            logger.debug("Either the surface-normal or pc-directions were ill-defined")
+
+        pose_vectors: SurfacePoseVectors | SurfaceNormal
+        if curvatures is None:
+            # Motor policies still read the surface normal, even when it is only a
+            # placeholder.
+            pose_vectors = SurfaceNormal(surface_normal)
             pose_fully_defined = False
         else:
-            pose_fully_defined = True
-
-        morphological_features: dict[str, Any] = {
-            "pose_vectors": SurfacePoseVectors(
+            pose_vectors = SurfacePoseVectors(
                 np.vstack(
                     [
                         surface_normal,
-                        dir1,
-                        dir2,
+                        curvatures.pc1_direction,
+                        curvatures.pc2_direction,
                     ]
                 )
-            ),
+            )
+            # TODO: test using log curvatures instead
+            curvature_gap = curvatures.pc1_curvature - curvatures.pc2_curvature
+            pose_fully_defined = bool(curvature_gap >= self._pc1_is_pc2_threshold)
+
+        morphological_features: dict[str, Any] = {
+            "pose_vectors": pose_vectors,
             "pose_fully_defined": pose_fully_defined,
         }
         # ---------- Extract Optional, Non-Morphological Features ----------
@@ -320,9 +334,10 @@ class ObservationProcessor:
 
         # Note we only determine curvature if we could determine a valid surface normal
         if any(feat in self.CURVATURE_FEATURES for feat in self._features) and valid_sn:
-            if valid_pc:
+            if curvatures is not None:
                 # Only process the below features if the principal curvature was valid,
                 # and therefore we have a defined k1, k2 etc.
+                k1, k2 = curvatures.pc1_curvature, curvatures.pc2_curvature
                 if "principal_curvatures" in self._features:
                     features["principal_curvatures"] = np.array([k1, k2])
 
@@ -349,10 +364,6 @@ class ObservationProcessor:
             # policies
             features["pose_fully_defined"] = False
 
-        valid_signals = valid_sn and valid_pc
-        if not valid_signals:
-            logger.debug("Either the surface-normal or pc-directions were ill-defined")
-
         return features, morphological_features, valid_signals
 
     def _get_surface_normals(
@@ -363,9 +374,14 @@ class ObservationProcessor:
         cam_to_world: np.ndarray,
     ) -> tuple[np.ndarray, bool]:
         if self._surface_normal_method == SurfaceNormalMethod.TLS:
-            surface_normal, valid_sn = surface_normal_total_least_squares(
+            surface_normal = surface_normal_total_least_squares(
                 obs_3d, center_id, cam_to_world[:3, 2]
             )
+            valid_sn = surface_normal is not None
+            if surface_normal is None:
+                # Downstream feature extraction still expects a vector, so use a
+                # placeholder; valid_sn marks it as meaningless.
+                surface_normal = np.array([0.0, 0.0, 1.0])
         elif self._surface_normal_method == SurfaceNormalMethod.OLS:
             surface_normal, valid_sn = surface_normal_ordinary_least_squares(
                 sensor_frame_data, cam_to_world, center_id

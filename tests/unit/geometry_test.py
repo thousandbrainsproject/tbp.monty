@@ -8,6 +8,7 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
+import re
 import unittest
 
 import numpy as np
@@ -20,11 +21,13 @@ from scipy.spatial.transform import Rotation as ScipyRotation
 from tbp.monty.frameworks.utils.spatial_arithmetics import normalize
 from tbp.monty.geometry import (
     Rotation,
+    SurfacePoseVectors,
     scipy_rotations_approx_equal,
     to_scalar_first,
     to_scalar_last,
 )
 from tbp.monty.math import DEFAULT_TOLERANCE, ROTATION_TOLERANCE_RADIANS
+from tests.strategies.geometry import rotation
 
 
 @st.composite
@@ -293,3 +296,59 @@ class RotationQuaternionTest(unittest.TestCase):
             to_scalar_first(scipy_rot.as_quat()),
             atol=ROTATION_TOLERANCE_RADIANS,
         )
+
+
+class SurfacePoseVectorsTest(unittest.TestCase):
+    @given(rot=rotation())
+    def test_right_handed_orthonormal_vectors_are_accepted(self, rot: Rotation) -> None:
+        pose_vectors = SurfacePoseVectors(rot.as_matrix())
+
+        np.testing.assert_array_equal(pose_vectors.value, rot.as_matrix())
+
+    @given(rot=rotation(), row=st.integers(min_value=0, max_value=2))
+    def test_left_handed_vectors_raise(self, rot: Rotation, row: int) -> None:
+        vectors = rot.as_matrix()
+        vectors[row] *= -1
+
+        message = f"Pose vectors must be right-handed but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(vectors)
+
+    @given(
+        rot=rotation(),
+        row=st.integers(min_value=0, max_value=2),
+        scale=st.floats(min_value=0.0, max_value=0.99)
+        | st.floats(min_value=1.01, max_value=2.0),
+    )
+    def test_vectors_without_unit_length_raise(
+        self, rot: Rotation, row: int, scale: float
+    ) -> None:
+        vectors = rot.as_matrix()
+        vectors[row] *= scale
+
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(vectors)
+
+    @given(rot=rotation(), angle=st.floats(min_value=0.01, max_value=1.0))
+    def test_vectors_that_are_not_orthogonal_raise(
+        self, rot: Rotation, angle: float
+    ) -> None:
+        vectors = rot.as_matrix()
+        vectors[2] = np.cos(angle) * vectors[2] + np.sin(angle) * vectors[1]
+
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(vectors)
+
+    def test_nan_raises(self) -> None:
+        vectors = np.full((3, 3), np.nan)
+
+        message = f"Pose vectors must be orthonormal but are {vectors}"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(vectors)
+
+    def test_wrong_shape_raises(self) -> None:
+        message = "Pose vectors must have shape (3, 3) but have (9,)"
+        with self.assertRaisesRegex(ValueError, re.escape(message)):
+            SurfacePoseVectors(np.eye(3).flatten())

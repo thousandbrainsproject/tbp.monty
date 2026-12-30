@@ -145,7 +145,7 @@ class DefaultHypothesesUpdaterGetAllInformedPosesTest(TestCase):
 
         possible_sensed_directions_mock.assert_not_called()
         align_multiple_orthonormal_vectors_mock.assert_called_once_with(
-            ANY, sensed_directions, as_scipy=False
+            ANY, sensed_directions.value, as_scipy=False
         )
 
     def test_raises_type_error_for_unsupported_pose_vector_type(self) -> None:

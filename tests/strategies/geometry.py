@@ -39,21 +39,31 @@ def position(draw: st.DrawFn) -> VectorXYZ:
 
 
 @st.composite
-def rotation(draw: st.DrawFn) -> npt.NDArray[np.double]:
-    """Generates a random rotation as a normalized quaternion.
+def rotation(draw: st.DrawFn) -> Rotation:
+    """Generates a random rotation as a Rotation object.
+
+    Each quaternion component is kept away from zero, so the quaternion is never
+    all zeros and can always be normalized.
 
     Args:
-        draw (st.DrawFn): The Hypothesis draw function.
+        draw: The Hypothesis draw function.
 
     Returns:
-        npt.NDArray[np.double]: A normalized quaternion representing a random rotation.
-            np.double is used as that is what qt.from_float_array returns.
+        A random rotation.
     """
-    return cast(
-        "npt.NDArray[np.double]",
-        qt.from_float_array(
-            np.array([draw(st.floats(-1, 1)) for _ in range(4)], dtype=np.double)
-        ).normalized(),
+    return Rotation.from_quat(
+        np.array(
+            [
+                draw(
+                    st.one_of(
+                        st.floats(-1, -DEFAULT_TOLERANCE),
+                        st.floats(DEFAULT_TOLERANCE, 1),
+                    )
+                )
+                for _ in range(4)
+            ],
+            dtype=np.double,
+        )
     )
 
 
