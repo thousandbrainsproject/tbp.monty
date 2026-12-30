@@ -18,7 +18,6 @@ import pandas as pd
 
 from tbp.monty.attention.decay import LinearWeightDecay, VoxelGridWeightDecay
 from tbp.monty.attention.filter import Filter, HardFilter
-from tbp.monty.attention.goal_filter import GoalFilter, HardGoalFilter
 from tbp.monty.attention.merge import Union, VoxelGridMerge
 from tbp.monty.attention.telemetry import (
     AttentionSystemTelemetry,
@@ -119,7 +118,7 @@ class DefaultAttentionSystem(AttentionSystem):
     _weight_pooler: WeightPooler
     _decay: VoxelGridWeightDecay
     _merge: VoxelGridMerge
-    _goal_filter: GoalFilter
+    _goal_filter: Filter
     _grid: VoxelGrid
     _percept_filter: Filter
 
@@ -129,7 +128,7 @@ class DefaultAttentionSystem(AttentionSystem):
         weight_pooler: WeightPooler = negative_priority_max_pool,
         decay: VoxelGridWeightDecay | None = None,
         merge: VoxelGridMerge | None = None,
-        goal_filter: GoalFilter | None = None,
+        goal_filter: Filter | None = None,
         percept_filter: Filter | None = None,
         telemetry: AttentionSystemTelemetry | None = None,
     ) -> None:
@@ -137,7 +136,7 @@ class DefaultAttentionSystem(AttentionSystem):
         self._weight_pooler = weight_pooler
         self._decay = LinearWeightDecay() if decay is None else decay
         self._merge = Union() if merge is None else merge
-        self._goal_filter = HardGoalFilter() if goal_filter is None else goal_filter
+        self._goal_filter = HardFilter() if goal_filter is None else goal_filter
         self._percept_filter = (
             HardFilter() if percept_filter is None else percept_filter
         )
