@@ -21,7 +21,6 @@ from numpy.typing import ArrayLike
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
     TangentFrame,
     get_angle_between,
-    get_right_hand_angle,
     non_singular_mat,
     normalize,
 )
@@ -467,126 +466,6 @@ def surface_normal_total_least_squares(
     if np.dot(surface_normal, direction_to_sensor) < 0:
         surface_normal = -surface_normal
     return surface_normal
-
-
-# Old implementation for principal curvature extraction; refer to the
-# Review the get_principal_curvatures() function for the new implementation.
-def curvature_at_point(point_cloud, center_id, normal):
-    """Compute principal curvatures from a point cloud.
-
-    Computes the two principal curvatures of a 2D surface and the corresponding
-    principal directions.
-
-    Args:
-        point_cloud: Point cloud (2D numpy array) on which the local surface is
-            approximated.
-        center_id: Center point around which the local curvature is estimated.
-        normal: Surface normal at the center point.
-
-    Returns:
-        k1: First principal curvature.
-        k2: Second principal curvature.
-        dir1: First principal direction.
-        dir2: Second principal direction.
-    """
-    if point_cloud[center_id, 3] > 0:
-        on_obj = point_cloud[:, 3] > 0
-        adjusted_center_id = sum(on_obj[:center_id])
-        point_cloud = point_cloud[on_obj, :3]
-        # Step 1) project point coordinates onto local reference frame computed based
-        # On the normal:
-
-        # Get local reference frame (ev,fv,nv) at x:
-        nv = normalize(normal)  # In case normal is not normalized
-
-        # Find two directions ev and fv orthogonal to nv:
-        e = np.zeros(3)
-
-        if abs(nv[0]) < 0.5:
-            e[0] = 1
-        elif abs(nv[1]) < 0.5:
-            e[1] = 1
-        else:
-            e[2] = 1
-
-        f = np.cross(nv, e)
-        fv = normalize(f)
-        ev = np.cross(fv, nv)
-
-        x = point_cloud[adjusted_center_id]
-        dx = point_cloud - x  # Our point x is the origin of the local reference frame
-
-        # Compute projections:
-        u = np.dot(dx, ev)
-        v = np.dot(dx, fv)
-        w = np.dot(dx, nv)
-
-        # Step 2) do least-squares fit to get the parameters of the quadratic form
-        # Quadratic form: w=a*u*u+b*v*v+c*u*v+d*u+e*v:
-        data = np.zeros((len(point_cloud), 5))
-
-        data[:, 0] = np.multiply(u, u)
-        data[:, 1] = np.multiply(v, v)
-        data[:, 2] = np.multiply(u, v)
-        data[:, 3] = u
-        data[:, 4] = v
-
-        beta = np.dot(np.transpose(data), w)
-        a = np.dot(np.transpose(data), data)
-
-        # Rarely, "a" can be singular, causing numpy to throw an error.
-        # This appears to be caused by the surface-agent gathering observations that
-        # are largely off the object, but not entirely (e.g. <25% visible), resulting
-        # in a system with insufficient data to be solvable.
-        if non_singular_mat(a):
-            params = np.linalg.solve(a, beta)
-
-            # Step 3) compute 1st and 2nd fundamental forms guv and buv:
-            guv = np.zeros((2, 2))
-            guv[0, 0] = 1 + params[3] * params[3]
-            guv[0, 1] = params[3] * params[4]
-            guv[1, 0] = guv[0, 1]
-            guv[1, 1] = 1 + params[4] * params[4]
-
-            buv = np.zeros((2, 2))
-            buv[0, 0] = 2 * params[0]
-            buv[0, 1] = params[2]
-            buv[1, 0] = buv[0, 1]
-            buv[1, 1] = 2 * params[1]
-
-            # Step 4) compute the principle curvatures and directions:
-            # TODO: here convex PCs are negative but I think they should be positive
-            m = np.linalg.inv(guv).dot(buv)
-            eigval, eigvec = np.linalg.eig(m)
-            idx = eigval.argsort()[::-1]
-            eigval_sorted = eigval[idx]
-            eigvec_sorted = eigvec[:, idx]
-
-            k1 = eigval_sorted[0]
-            k2 = eigval_sorted[1]
-
-            # TODO: sometimes dir1 and dir2 are not orthogonal, why?
-            # Principal directions in the same coordinate frame as points:
-            dir1 = eigvec_sorted[0, 0] * ev + eigvec_sorted[1, 0] * fv
-            dir2 = eigvec_sorted[0, 1] * ev + eigvec_sorted[1, 1] * fv
-            if get_right_hand_angle(dir1, dir2, nv) < 0:
-                # Always have dir2 point to the righthand side of dir1
-                dir2 = -dir2
-
-            valid_pc = True
-
-        else:
-            k1, k2, dir1, dir2 = 0, 0, [0, 0, 0], [0, 0, 0]
-            valid_pc = False
-            logger.debug(
-                "Warning : Singular matrix encountered in get-curvature-at-point!"
-            )
-
-    else:
-        k1, k2, dir1, dir2 = 0, 0, [0, 0, 0], [0, 0, 0]
-        valid_pc = False
-
-    return k1, k2, dir1, dir2, valid_pc
 
 
 @dataclass
