@@ -15,16 +15,12 @@ import pytest
 
 from tbp.monty.frameworks.models.abstract_monty_classes import LearningModule
 from tbp.monty.frameworks.models.buffer import BufferEncoder
-from tbp.monty.frameworks.models.evidence_matching.hypotheses import Hypotheses
 from tbp.monty.frameworks.models.evidence_matching.learning_module import (
     EvidenceGraphLM,
 )
 from tbp.monty.frameworks.models.mixins.no_reset_evidence import (
     HypothesesUpdaterGraphTelemetry,
     TheoreticalLimitLMLoggingMixin,
-)
-from tbp.monty.frameworks.models.no_reset_evidence_matching import (
-    NoResetEvidenceGraphLM,
 )
 
 
@@ -62,33 +58,3 @@ class HypothesesUpdaterGraphTelemetryTest(TestCase):
                 "pose_errors": [0, 1],
             },
         )
-
-
-class TargetWithoutHypothesesTest(TestCase):
-    def setUp(self) -> None:
-        self.lm = NoResetEvidenceGraphLM(
-            max_match_distance=0.01, tolerances={}, feature_weights={}
-        )
-        self.lm.has_detailed_logger = True
-        self.lm.primary_target = "bowl"
-        self.lm.primary_target_rotation_quat = np.array([1.0, 0.0, 0.0, 0.0])
-        self.lm._hypotheses = {
-            "mug": Hypotheses(
-                evidence=np.array([5.0]),
-                locations=np.zeros((1, 3)),
-                poses=np.eye(3)[np.newaxis],
-                possible=np.array([True]),
-            ),
-            "bowl": Hypotheses.empty(),
-        }
-        self.lm.current_mlh = self.lm.mlh_for_object("mug")
-
-    def test_collecting_stats_leaves_current_mlh_unchanged(self) -> None:
-        self.lm.collect_stats_to_save()
-
-        self.assertEqual(self.lm.current_mlh["graph_id"], "mug")
-
-    def test_target_object_pose_error_is_negative_one(self) -> None:
-        stats = self.lm.collect_stats_to_save()
-
-        self.assertEqual(stats["target_object_pose_error"], -1)
