@@ -40,7 +40,7 @@ from tbp.monty.frameworks.agents import AgentID
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_policies import (
     InformedPolicyRandomWalk,
-    JumpToGoal,
+    JumpToObserveGoal,
     MotorPolicyResult,
     PolicyStatus,
     PredefinedPolicy,
@@ -53,7 +53,7 @@ from tbp.monty.frameworks.models.motor_system_state import (
 )
 from tbp.monty.frameworks.sensors import SensorID
 from tbp.monty.frameworks.utils.spatial_arithmetics import normalize
-from tbp.monty.geometry import Rotation
+from tbp.monty.geometry import Rotation, SurfaceNormal, SurfacePoseVectors
 from tbp.monty.math import DEFAULT_TOLERANCE, VectorXYZ
 from tests.unit.frameworks.models.fakes.cmp import FakeMessage
 from tests.unit.frameworks.utils.spatial_arithmetics_test import (
@@ -63,6 +63,8 @@ from tests.unit.frameworks.utils.spatial_arithmetics_test import (
 )
 
 AGENT_ID = AgentID("agent_id_0")
+DEFAULT_SURFACE_NORMAL = SurfaceNormal(np.array([1.0, 0.0, 0.0]))
+DISPLACEMENT_SCALING = 1.5
 
 
 class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
@@ -83,8 +85,8 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
         self.percept = Message(
             location=self.location,
             morphological_features={
-                "pose_vectors": np.array(
-                    [self.tangent_norm.tolist(), [1, 0, 0], [0, 0, -1]]
+                "pose_vectors": SurfacePoseVectors(
+                    np.array([self.tangent_norm.tolist(), [1, 0, 0], [0, 0, -1]])
                 ),
                 "pose_fully_defined": True,
                 "on_object": 1,
@@ -94,7 +96,8 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
                 "hsv": [0, 1, 1],
             },
             confidence=1.0,
-            use_state=True,
+            pass_message=True,
+            process_features_in_lm=True,
             sender_id="patch",
             sender_type="SM",
         )
@@ -120,6 +123,31 @@ class SurfacePolicyCurvatureInformedTest(unittest.TestCase):
 
         self.assertEqual(len(self.policy.tangent_locs), 1)
         np.testing.assert_array_equal(self.policy.tangent_locs[0], self.location)
+        self.assertEqual(len(self.policy.tangent_norms), 1)
+        np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
+
+    def test_appends_surface_normal_to_tangent_norms_if_percept_has_no_curvature_directions(  # noqa: E501
+        self,
+    ) -> None:
+        self.percept.morphological_features["pose_vectors"] = SurfaceNormal(
+            self.tangent_norm
+        )
+        self.policy.last_surface_policy_action = OrientVertical(
+            agent_id=self.agent_id,
+            rotation_degrees=90,
+            down_distance=1,
+            forward_distance=1,
+        )
+
+        with patch("tbp.monty.frameworks.models.motor_policies.SurfacePolicy.__call__"):
+            self.policy(
+                RuntimeContext(rng=np.random.RandomState(42)),
+                Observations(),
+                MotorSystemState(),
+                self.percept,
+                None,
+            )
+
         self.assertEqual(len(self.policy.tangent_norms), 1)
         np.testing.assert_array_equal(self.policy.tangent_norms[0], self.tangent_norm)
 
@@ -198,7 +226,7 @@ class PredefinedPolicyReadActionFileTest(unittest.TestCase):
             )
             loaded = PredefinedPolicy.read_action_file(actions_file)
             self.assertEqual(len(loaded), len(expected))
-            for loaded_action, expected_action in zip(loaded, expected):
+            for loaded_action, expected_action in zip(loaded, expected, strict=True):
                 self.assertEqual(dict(loaded_action), dict(expected_action))
 
     def test_cycles_continuously(self) -> None:
@@ -221,10 +249,12 @@ class PredefinedPolicyReadActionFileTest(unittest.TestCase):
             self.assertEqual(first_occurrence, second_occurrence)
 
 
-class JumpToGoalTest(ParametrizedTestCase):
+class JumpToObserveGoalTest(ParametrizedTestCase):
     def setUp(self) -> None:
         self.agent_id = AGENT_ID
-        self.policy = JumpToGoal(self.agent_id, SensorID("view_finder"))
+        self.policy = JumpToObserveGoal(
+            self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
+        )
         self.motor_system_state = MotorSystemState(
             {
                 self.agent_id: AgentState(
@@ -241,37 +271,36 @@ class JumpToGoalTest(ParametrizedTestCase):
 
     @given(
         goal_location=vectors_3d(min_value=-1, max_value=1, dtype=np.float64),
-        goal_direction=nonzero_magnitude_vectors(
+        goal_normal=nonzero_magnitude_vectors(
             min_value=-1, max_value=1, dtype=np.float64
         ),
-        policy=st.builds(
-            JumpToGoal,
-            agent_id=st.just(AGENT_ID),
-            sensor_id=st.just(SensorID("view_finder")),
-        ),
+        desired_object_distance=st.floats(min_value=0.01, max_value=1.0),
     )
-    def test_generates_actions_that_align_forward_axis_with_goal_direction(
+    def test_generates_actions_that_align_forward_axis_with_inverse_of_goal_normal(
         self,
         goal_location: np.ndarray,
-        goal_direction: np.ndarray,
-        policy: JumpToGoal,
+        goal_normal: np.ndarray,
+        desired_object_distance: float,
     ) -> None:
-        pose_vectors = np.zeros((3, 3))
-        goal_direction = normalize(goal_direction)
-        pose_vectors[0] = goal_direction
-
+        policy = JumpToObserveGoal(
+            agent_id=AGENT_ID,
+            sensor_id=SensorID("view_finder"),
+            desired_object_distance=desired_object_distance,
+        )
+        goal_normal = normalize(goal_normal)
         goal = Goal(
             location=goal_location,
             morphological_features={
-                "pose_vectors": pose_vectors,
+                "pose_vectors": SurfaceNormal(goal_normal),
                 "pose_fully_defined": True,
             },
             non_morphological_features=None,
             confidence=1.0,
-            use_state=True,
+            pass_message=True,
             sender_id="test",
             sender_type="SM",
-            goal_tolerances=None,
+            process_features_in_lm=True,
+            location_tolerance=None,
             info=None,
         )
 
@@ -290,7 +319,25 @@ class JumpToGoalTest(ParametrizedTestCase):
         set_sensor_rotation = policy_result.actions[1]
         assert isinstance(set_sensor_rotation, SetSensorRotation)
 
-        np.testing.assert_array_equal(set_agent_pose.location, goal_location)
+        match goal.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                goal_surface_normal = surface_normal
+            case SurfaceNormal(value):
+                goal_surface_normal = value
+            case _:
+                raise TypeError(
+                    "Goal pose vectors must be one of SurfacePoseVectors or "
+                    "SurfaceNormal"
+                )
+
+        target_agent_location = (
+            goal_location
+            + DISPLACEMENT_SCALING * desired_object_distance * goal_surface_normal
+        )
+
+        np.testing.assert_allclose(
+            set_agent_pose.location, target_agent_location, atol=DEFAULT_TOLERANCE
+        )
         rotation = Rotation.from_quat(
             [
                 # TODO(tslominski-tbp): Needs update when we use QuaternionWXYZ like
@@ -301,9 +348,11 @@ class JumpToGoalTest(ParametrizedTestCase):
                 set_agent_pose.rotation_quat.z,  # type: ignore[attr-defined]
             ]
         )
-        new_forward_axis = -rotation.as_matrix()[:, 2]
+        new_forward_axis = rotation.as_matrix()[:, 2]
         np.testing.assert_allclose(
-            new_forward_axis, goal_direction, atol=DEFAULT_TOLERANCE
+            new_forward_axis,
+            goal_surface_normal,
+            atol=DEFAULT_TOLERANCE,
         )
 
         # Sensor rotation must be identity.
@@ -343,41 +392,39 @@ class JumpToGoalTest(ParametrizedTestCase):
         goal = Mock(
             location=np.zeros(3),
             morphological_features={
-                "pose_vectors": np.eye(3),
+                "pose_vectors": DEFAULT_SURFACE_NORMAL,
             },
         )
-        with patch(
-            "tbp.monty.frameworks.models.motor_policies.PositioningProcedure.depth_at_center"
-        ) as depth_at_center_mock:
-            depth_at_center_mock.return_value = 1.0
-            policy = JumpToGoal(self.agent_id, SensorID("view_finder"))
-            policy(
-                ctx=Mock(),
-                observations=Mock(),
-                state=pre_jump_state,
-                percept=Mock(),
-                goal=goal,
-            )
+        policy = JumpToObserveGoal(
+            self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
+        )
+        policy(
+            ctx=Mock(),
+            observations=Mock(),
+            state=pre_jump_state,
+            percept=Mock(),
+            goal=goal,
+        )
 
-            post_jump_goal = (
-                Mock(
-                    location=np.zeros(3),
-                    morphological_features={
-                        "pose_vectors": np.eye(3),
-                    },
-                )
-                if has_post_jump_goal
-                else None
+        post_jump_goal = (
+            Mock(
+                location=np.zeros(3),
+                morphological_features={
+                    "pose_vectors": DEFAULT_SURFACE_NORMAL,
+                },
             )
+            if has_post_jump_goal
+            else None
+        )
 
-            observations = Mock()
-            policy_result = policy(
-                ctx=Mock(),
-                observations=observations,
-                state=self.motor_system_state,
-                percept=Mock(),
-                goal=post_jump_goal,
-            )
+        post_jump_percept = Mock(get_on_object=Mock(return_value=False))
+        policy_result = policy(
+            ctx=Mock(),
+            observations=Mock(),
+            state=self.motor_system_state,
+            percept=post_jump_percept,
+            goal=post_jump_goal,
+        )
 
         assert isinstance(policy_result, MotorPolicyResult)
         self.assertEqual(policy_result.status, PolicyStatus.READY)
@@ -399,48 +446,37 @@ class JumpToGoalTest(ParametrizedTestCase):
             qt.as_float_array(sensor_state.rotation),
         )
 
-        depth_at_center_mock.assert_called_once_with(
-            agent_id=self.agent_id,
-            observations=observations,
-            sensor_id=SensorID("view_finder"),
-        )
+        post_jump_percept.get_on_object.assert_called_once_with()
 
     @given(
         goal_location=vectors_3d(min_value=-1, max_value=1, dtype=np.float64),
-        goal_direction=nonzero_magnitude_vectors(
+        goal_normal=nonzero_magnitude_vectors(
             min_value=-1, max_value=1, dtype=np.float64
         ),
-        policy=st.builds(
-            JumpToGoal,
-            agent_id=st.just(AGENT_ID),
-            sensor_id=st.just(SensorID("view_finder")),
-        ),
-    )
-    @patch(
-        "tbp.monty.frameworks.models.motor_policies.PositioningProcedure.depth_at_center",
-        return_value=0.99,
+        desired_object_distance=st.floats(min_value=0.01, max_value=1.0),
     )
     def test_returns_new_jump_actions_status_in_progress_if_undo_is_not_needed_after_jump_and_goal_is_provided(  # noqa: E501
         self,
-        depth_at_center_mock: Mock,
         goal_location: np.ndarray,
-        goal_direction: np.ndarray,
-        policy: JumpToGoal,
+        goal_normal: np.ndarray,
+        desired_object_distance: float,
     ) -> None:
-        pose_vectors = np.zeros((3, 3))
-        goal_direction = normalize(goal_direction)
-        pose_vectors[0] = goal_direction
-
+        policy = JumpToObserveGoal(
+            agent_id=AGENT_ID,
+            sensor_id=SensorID("view_finder"),
+            desired_object_distance=desired_object_distance,
+        )
         first_goal = Mock(
             location=np.zeros(3),
             morphological_features={
-                "pose_vectors": np.eye(3),
+                "pose_vectors": DEFAULT_SURFACE_NORMAL,
             },
         )
+        goal_normal = normalize(goal_normal)
         second_goal = Mock(
             location=goal_location,
             morphological_features={
-                "pose_vectors": pose_vectors,
+                "pose_vectors": SurfaceNormal(goal_normal),
             },
         )
 
@@ -451,12 +487,12 @@ class JumpToGoalTest(ParametrizedTestCase):
             percept=Mock(),
             goal=first_goal,
         )
-        observations = Mock()
+        post_jump_percept = Mock(get_on_object=Mock(return_value=True))
         policy_result = policy(
             ctx=Mock(),
-            observations=observations,
+            observations=Mock(),
             state=self.motor_system_state,
-            percept=Mock(),
+            percept=post_jump_percept,
             goal=second_goal,
         )
         assert isinstance(policy_result, MotorPolicyResult)
@@ -468,7 +504,27 @@ class JumpToGoalTest(ParametrizedTestCase):
         set_sensor_rotation = policy_result.actions[1]
         assert isinstance(set_sensor_rotation, SetSensorRotation)
 
-        np.testing.assert_array_equal(set_agent_pose.location, goal_location)
+        match second_goal.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                second_goal_surface_normal = surface_normal
+            case SurfaceNormal(value):
+                second_goal_surface_normal = value
+            case _:
+                raise TypeError(
+                    "Goal pose vectors must be one of SurfacePoseVectors or "
+                    "SurfaceNormal"
+                )
+
+        target_agent_location = (
+            goal_location
+            + DISPLACEMENT_SCALING
+            * desired_object_distance
+            * second_goal_surface_normal
+        )
+
+        np.testing.assert_allclose(
+            set_agent_pose.location, target_agent_location, atol=DEFAULT_TOLERANCE
+        )
         rotation = Rotation.from_quat(
             [
                 # TODO(tslominski-tbp): Needs update when we use QuaternionWXYZ like
@@ -479,9 +535,11 @@ class JumpToGoalTest(ParametrizedTestCase):
                 set_agent_pose.rotation_quat.z,  # type: ignore[attr-defined]
             ]
         )
-        new_forward_axis = -rotation.as_matrix()[:, 2]
+        new_forward_axis = rotation.as_matrix()[:, 2]
         np.testing.assert_allclose(
-            new_forward_axis, goal_direction, atol=DEFAULT_TOLERANCE
+            new_forward_axis,
+            second_goal_surface_normal,
+            atol=DEFAULT_TOLERANCE,
         )
 
         # Sensor rotation must be identity.
@@ -491,28 +549,21 @@ class JumpToGoalTest(ParametrizedTestCase):
             atol=DEFAULT_TOLERANCE,
         )
 
-        depth_at_center_mock.assert_called_once_with(
-            agent_id=self.agent_id,
-            observations=observations,
-            sensor_id=SensorID("view_finder"),
-        )
+        post_jump_percept.get_on_object.assert_called_once_with()
 
-    @patch(
-        "tbp.monty.frameworks.models.motor_policies.PositioningProcedure.depth_at_center",
-        return_value=0.99,
-    )
     def test_returns_no_actions_status_ready_if_undo_is_not_needed_after_jump_and_goal_is_none(  # noqa: E501
         self,
-        depth_at_center_mock: Mock,
     ) -> None:
         goal = Mock(
             location=np.zeros(3),
             morphological_features={
-                "pose_vectors": np.eye(3),
+                "pose_vectors": DEFAULT_SURFACE_NORMAL,
             },
         )
 
-        policy = JumpToGoal(self.agent_id, SensorID("view_finder"))
+        policy = JumpToObserveGoal(
+            self.agent_id, SensorID("view_finder"), desired_object_distance=0.03
+        )
         policy(
             ctx=Mock(),
             observations=Mock(),
@@ -520,24 +571,20 @@ class JumpToGoalTest(ParametrizedTestCase):
             percept=Mock(),
             goal=goal,
         )
-        observations = Mock()
+        post_jump_percept = Mock(get_on_object=Mock(return_value=True))
 
         policy_result = policy(
             ctx=Mock(suppress_runtime_errors=False),
-            observations=observations,
+            observations=Mock(),
             state=self.motor_system_state,
-            percept=Mock(),
+            percept=post_jump_percept,
             goal=None,
         )
         assert isinstance(policy_result, MotorPolicyResult)
         self.assertEqual(policy_result.status, PolicyStatus.READY)
         self.assertEqual(len(policy_result.actions), 0)
 
-        depth_at_center_mock.assert_called_once_with(
-            agent_id=self.agent_id,
-            observations=observations,
-            sensor_id=SensorID("view_finder"),
-        )
+        post_jump_percept.get_on_object.assert_called_once_with()
 
 
 class InformedPolicyRandomWalkTest(unittest.TestCase):

@@ -11,15 +11,18 @@ from __future__ import annotations
 
 import copy
 import logging
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 import numpy as np
+import numpy.typing as npt
 import torch
-import torch_geometric
-import torch_geometric.transforms as T
 from scipy.spatial import KDTree
 from sklearn.neighbors import kneighbors_graph
-from torch_geometric.data import Data
 
+from tbp.monty import geometry
 from tbp.monty.frameworks.models.abstract_monty_classes import ObjectModel
 from tbp.monty.frameworks.utils.graph_matching_utils import get_correct_k_n
 from tbp.monty.frameworks.utils.object_model_utils import (
@@ -31,11 +34,16 @@ from tbp.monty.frameworks.utils.object_model_utils import (
     get_most_common_value,
     get_values_from_dense_last_dim,
     increment_sparse_tensor_by_count,
-    pose_vector_mean,
+    orientation_matrix_mean,
+    pose_vector_merge,
     remove_close_points,
-    torch_graph_to_numpy,
+    surface_pose_vector_mean,
 )
-from tbp.monty.frameworks.utils.spatial_arithmetics import apply_rf_transform_to_points
+from tbp.monty.frameworks.utils.sensor_processing import point_pair_features
+from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    apply_rf_transform_to_points,
+)
+from tbp.monty.geometry import OrientationMatrix, SurfacePoseVectors
 
 logger = logging.getLogger(__name__)
 
@@ -104,9 +112,21 @@ class GraphObjectModel(ObjectModel):
         if self.has_ppf:
             self.add_ppf_to_graph()
 
-    def add_ppf_to_graph(self):
-        """Add point pair features to graph edges."""
-        self._graph = T.PointPairFeatures(cat=False)(self._graph)
+    def add_ppf_to_graph(self) -> None:
+        """Add point pair features to graph edges.
+
+        Raises:
+            ValueError: If no graph has been built yet.
+        """
+        g = self._graph
+        if g is None:
+            raise ValueError(
+                "Cannot add point pair features: no graph has been built yet."
+            )
+        row, col = self.edge_index
+        g.edge_attr = point_pair_features(
+            g.pos[row], g.pos[col], g.norm[row], g.norm[col]
+        )
         self.has_ppf = True
 
     def edge_index_between(self, previous_node: int, new_node: int) -> int | None:
@@ -121,7 +141,7 @@ class GraphObjectModel(ObjectModel):
         """
         mask = (self.edge_index[0] == previous_node) & (self.edge_index[1] == new_node)
         if mask.any():
-            return mask.nonzero().view(-1)[0].item()
+            return int(np.flatnonzero(mask)[0])
         return None
 
     # ------------------ Getters & Setters ---------------------
@@ -149,33 +169,21 @@ class GraphObjectModel(ObjectModel):
 
     @property
     def edge_index(self):
-        if self._graph is not None:
-            # Newer versions of torch_geometric change `keys` from a
-            # property to a function.
-            # TODO: remove check and use keys function once upgraded to Python 3.10
-            if callable(self._graph.keys):
-                keys = self._graph.keys()
-            else:
-                keys = self._graph.keys
-            if "edge_index" in keys:
-                return self._graph.edge_index
+        if self._graph is not None and hasattr(self._graph, "edge_index"):
+            return self._graph.edge_index
 
     @property
     def edge_attr(self):
-        if self._graph is not None:
-            # Newer versions of torch_geometric change `keys` from a
-            # property to a function.
-            # TODO: remove check and use keys function once upgraded to Python 3.10
-            if callable(self._graph.keys):
-                keys = self._graph.keys()
-            else:
-                keys = self._graph.keys
-            if "edge_attr" in keys:
-                return self._graph.edge_attr
+        if self._graph is not None and hasattr(self._graph, "edge_attr"):
+            return self._graph.edge_attr
 
     @property
     def num_nodes(self):
         return len(self._graph.pos)
+
+    @property
+    def num_features(self) -> int:
+        return self._graph.num_features
 
     @property
     def feature_ids_in_graph(self):
@@ -262,8 +270,13 @@ class GraphObjectModel(ObjectModel):
         return all_locations, all_features
 
     def _build_adjacency_graph(
-        self, locations, features, k_n, graph_delta_thresholds, old_graph_index
-    ):
+        self,
+        locations: npt.NDArray[np.float64],
+        features: Mapping[str, npt.NDArray[np.float64]],
+        k_n: int | None,
+        graph_delta_thresholds: Mapping[str, Any] | None,
+        old_graph_index: int,
+    ) -> NumpyGraph:
         """Build graph from observations with nodes linking to the n nearest neighbors.
 
         if k_n == None, this function will just return a graph without edges.
@@ -284,7 +297,7 @@ class GraphObjectModel(ObjectModel):
 
 
         Returns:
-            A torch_geometric.data graph containing the observed features at
+            A NumpyGraph graph containing the observed features at
             locations, with edges between the k_n nearest neighbors.
         """
         locations_reduced, clean_ids = remove_close_points(
@@ -309,16 +322,18 @@ class GraphObjectModel(ObjectModel):
             node_features = np.column_stack((node_features, feats))
 
             if feature_id == "pose_vectors":
-                norm = torch.tensor(feats[:, :3], dtype=torch.float)
+                norm = np.asarray(feats[:, :3], dtype=np.float32)
 
         assert np.all(
             locations[:old_graph_index] == locations_reduced[:old_graph_index]
         ), "Old graph points shouldn't change"
 
-        x = torch.tensor(node_features, dtype=torch.float)
-        pos = torch.tensor(locations_reduced, dtype=torch.float)
+        x = np.asarray(node_features, dtype=np.float32)
+        pos = np.asarray(locations_reduced, dtype=np.float32)
 
-        graph = Data(x=x, pos=pos, norm=norm, feature_mapping=feature_mapping)
+        graph = NumpyGraph(
+            dict(x=x, pos=pos, norm=norm, feature_mapping=feature_mapping)
+        )
 
         if k_n is not None:
             k_n = get_correct_k_n(k_n, num_nodes)
@@ -327,8 +342,8 @@ class GraphObjectModel(ObjectModel):
                 locations_reduced, n_neighbors=k_n, include_self=False
             )
 
-            scipygraph = torch_geometric.utils.from_scipy_sparse_matrix(scipy_graph)
-            edge_index = scipygraph[0]
+            coo = scipy_graph.tocoo()
+            edge_index = np.vstack([coo.row, coo.col])
 
             displacements = []
             for e, edge_start in enumerate(edge_index[0]):
@@ -337,7 +352,7 @@ class GraphObjectModel(ObjectModel):
                     locations_reduced[edge_end] - locations_reduced[edge_start]
                 )
 
-            edge_attr = torch.tensor(np.array(displacements), dtype=torch.float)
+            edge_attr = np.asarray(displacements, dtype=np.float32)
 
             graph.edge_index = edge_index
             graph.edge_attr = edge_attr
@@ -367,7 +382,18 @@ class GridObjectModel(GraphObjectModel):
         - remove .norm as attribute and store as feature instead?
     """
 
-    def __init__(self, object_id, max_nodes, max_size, num_voxels_per_dim):
+    # TODO: Remove once features are stored unflattened (e.g. in NumpyGraph).
+    pose_vector_type: type[SurfacePoseVectors | OrientationMatrix] | None = None
+    """Type of pose vectors. Stays None only for channels without pose_vectors."""
+
+    def __init__(
+        self,
+        object_id: str,
+        max_nodes: int,
+        max_size: float,
+        num_voxels_per_dim: int,
+        pose_vector_type: type[SurfacePoseVectors | OrientationMatrix] | None,
+    ) -> None:
         """Initialize a grid object model.
 
         Args:
@@ -378,6 +404,7 @@ class GridObjectModel(GraphObjectModel):
                 that can be represented and how locations are mapped into voxels.
             num_voxels_per_dim: number of voxels per dimension in the model's grids.
                 Defines the resolution of the model.
+            pose_vector_type: Type of pose_vectors.
         """
         logger.info(f"init object model with id {object_id}")
         self.object_id = object_id
@@ -401,6 +428,7 @@ class GridObjectModel(GraphObjectModel):
         # filled or used to constrain nodes in graph.
         self.use_original_graph = False
         self._location_tree = None
+        self.pose_vector_type = pose_vector_type
 
     # =============== Public Interface Functions ===============
     # ------------------- Main Algorithm -----------------------
@@ -499,11 +527,7 @@ class GridObjectModel(GraphObjectModel):
 
     # ------------------ Getters & Setters ---------------------
     def set_graph(self, graph):
-        """Set self._graph property and convert input graph to right format."""
-        if type(graph) is not NumpyGraph:
-            # could also check if is type torch_geometric.data.data.Data
-            logger.debug(f"turning graph of type {type(graph)} into numpy graph")
-            graph = torch_graph_to_numpy(graph)
+        """Set self._graph property from the given graph."""
         if self.use_original_graph:
             # Just use pretrained graph. Do not use grids to constrain nodes.
             self._graph = graph
@@ -633,6 +657,7 @@ class GridObjectModel(GraphObjectModel):
             voxels_with_values[0],
             voxels_with_values[1],
             voxels_with_values[2],
+            strict=True,
         ):
             observations_in_voxel_ids = np.where(
                 (voxel_ids_of_new_obs == voxel).all(axis=1)
@@ -713,6 +738,8 @@ class GridObjectModel(GraphObjectModel):
             features=np.array(features_at_ids),
             feature_mapping=self._current_feature_mapping,
         )
+        # Store the type on the graph so it survives saving and loading the model.
+        graph.pose_vector_type = self.pose_vector_type
         # TODO: remove eventually and do search directly in grid?
         self._location_tree = KDTree(
             graph.pos,
@@ -804,15 +831,32 @@ class GridObjectModel(GraphObjectModel):
 
         Returns:
             New average features for a voxel.
+
+        Raises:
+            ValueError: If pose_vectors are present but their type is not known.
         """
         new_feature_avg = np.zeros(target_feat_dim)
-        if ("pose_vectors" in obs_fm) and ("pose_fully_defined" in obs_fm):
-            # TODO: deal with case where not all of those keys are present
+        if "pose_vectors" in obs_fm:
             pv_ids = obs_fm["pose_vectors"]
-            pdefined_ids = obs_fm["pose_fully_defined"]
             pose_vecs = new_features_in_voxel[:, pv_ids[0] : pv_ids[1]]
-            pdefined = new_features_in_voxel[:, pdefined_ids[0] : pdefined_ids[1]]
-            pv_mean, use_cds_to_update = pose_vector_mean(pose_vecs, pdefined)
+            match self.pose_vector_type:
+                case geometry.OrientationMatrix:
+                    # Object orientations have no surface-side ambiguity, so take a
+                    # plain rotation mean. pose_fully_defined is not needed.
+                    pv_mean = orientation_matrix_mean(pose_vecs)
+                case geometry.SurfacePoseVectors:
+                    # TODO: deal with case where pose_fully_defined is not present
+                    pdefined_ids = obs_fm["pose_fully_defined"]
+                    pdefined = new_features_in_voxel[
+                        :, pdefined_ids[0] : pdefined_ids[1]
+                    ]
+                    pv_mean = surface_pose_vector_mean(pose_vecs, pdefined)
+                case _:
+                    raise ValueError(
+                        f"Cannot average pose_vectors of type {self.pose_vector_type} "
+                        f"in {self.object_id}."
+                    )
+
         for feature in obs_fm:
             ids = obs_fm[feature]
             feats = new_features_in_voxel[:, ids[0] : ids[1]]
@@ -843,16 +887,23 @@ class GridObjectModel(GraphObjectModel):
                 if feature == "pose_vectors":
                     if avg_feat is None:
                         avg_feat = previous_average
-                    elif use_cds_to_update is False:
-                        avg_feat[3:] = previous_average[3:]
-                elif feature == "object_id" and avg_feat != previous_average:
-                    # TODO: Figure out a more nuanced way to take into account past obs
+                    else:
+                        avg_feat = pose_vector_merge(
+                            avg_feat,
+                            previous_average,
+                            num_new_obs,
+                            num_old_obs,
+                        )
+                elif feature == "object_id":
+                    # TODO: Figure out a more nuanced way to take into account
+                    # past obs
                     if num_old_obs > num_new_obs:
                         avg_feat = previous_average
                     else:
                         previous_average = avg_feat
-                # NOTE: could weight these
-                avg_feat = (avg_feat + previous_average) / 2
+                else:
+                    # NOTE: could weight these
+                    avg_feat = (avg_feat + previous_average) / 2
             target_ids = target_fm[feature]
             new_feature_avg[target_ids[0] : target_ids[1]] = avg_feat
         return new_feature_avg

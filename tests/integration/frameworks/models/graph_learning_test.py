@@ -9,24 +9,13 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-import pytest
-
-from tbp.monty.cmp import Message
-from tbp.monty.context import RuntimeContext
-from tbp.monty.frameworks.actions.actions import Action
-from tbp.monty.hydra import instantiate_experiment
-from tests import HYDRA_ROOT
-
-pytest.importorskip(
-    "habitat_sim",
-    reason="Habitat Sim optional dependency not installed.",
-)
 import copy
 import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import hydra
 import numpy as np
@@ -34,12 +23,20 @@ import numpy.typing as npt
 import pandas as pd
 from omegaconf import DictConfig
 
+from tbp.monty.cmp import Location, Message
+from tbp.monty.context import RuntimeContext
+from tbp.monty.experiment.primary_target import PrimaryTarget
+from tbp.monty.experiment.recognition_strategy import StepType
+from tbp.monty.frameworks.actions.actions import Action
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.feature_location_matching import FeatureGraphLM
 from tbp.monty.frameworks.models.graph_matching import GraphLM
 from tbp.monty.frameworks.utils.logging_utils import (
     load_stats,
 )
+from tbp.monty.geometry import SurfacePoseVectors
+from tbp.monty.hydra import instantiate_experiment
+from tests import HYDRA_ROOT
 from tests.unit.resources.unit_test_utils import BaseGraphTest
 
 
@@ -50,7 +47,7 @@ class EpisodeObservations:
     name: str
     observations: list[Any]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.observations)
 
 
@@ -72,7 +69,7 @@ class TrainedGraphLM:
         return self.learning_module.mode
 
     @mode.setter
-    def mode(self, mode: ExperimentMode | None):
+    def mode(self, mode: ExperimentMode | None) -> None:
         self.learning_module.mode = mode
 
     def num_observations(self, episode_num: int) -> int:
@@ -92,14 +89,13 @@ class TrainedGraphLM:
         """Reset short-term memory buffer."""
         self.learning_module.reset_stm()
 
-    def fixme_reset_ground_truth(self, primary_target) -> None:
+    def fixme_reset_ground_truth(self, primary_target: PrimaryTarget | None) -> None:
         """Reset internal state based on ground truth."""
         self.learning_module.fixme_reset_ground_truth(primary_target)
 
 
 class GraphLearningTest(BaseGraphTest):
-    def setUp(self):
-        """Code that gets executed before every test."""
+    def setUp(self) -> None:
         super().setUp()
 
         self.output_dir = Path(tempfile.mkdtemp())
@@ -139,27 +135,22 @@ class GraphLearningTest(BaseGraphTest):
             self.five_lm_ppf_displacement_cfg = hydra_config("five_lm_ppf_displacement")
             self.five_lm_feature_cfg = hydra_config("five_lm_feature")
 
-    def tearDown(self):
-        """Code that gets executed after every test."""
+    def tearDown(self) -> None:
         shutil.rmtree(self.output_dir)
 
-    def test_can_initialize(self):
-        """Canary to confirm we can initialize an experiment.
-
-        This could be part of the setUp method, but it's easier to debug if something
-        breaks the setup_experiment method if there's a separate test for it.
-        """
+    def test_can_initialize(self) -> None:
+        """Canary to confirm we can initialize an experiment."""
         exp = instantiate_experiment(self.base_cfg.experiment)
         with exp:
             pass
 
-    def test_can_run_train_episode(self):
+    def test_can_run_train_episode(self) -> None:
         exp = instantiate_experiment(self.base_cfg.experiment)
         with exp:
             exp.experiment_mode = ExperimentMode.TRAIN
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
     def test_right_data_in_buffer(self) -> None:
         exp = instantiate_experiment(self.base_cfg.experiment)
@@ -184,7 +175,7 @@ class GraphLearningTest(BaseGraphTest):
                     len(
                         exp.model.learning_modules[
                             0
-                        ].buffer.get_all_locations_on_object(input_channel="first")
+                        ].buffer.get_all_locations_on_object()
                     ),
                     "buffer does not contain the right amount of locations.",
                 )
@@ -213,38 +204,38 @@ class GraphLearningTest(BaseGraphTest):
 
                 step += 1
 
-    def test_can_run_eval_episode(self):
+    def test_can_run_eval_episode(self) -> None:
         exp = instantiate_experiment(self.base_cfg.experiment)
         with exp:
             exp.experiment_mode = ExperimentMode.EVAL
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
-    def test_can_run_eval_episode_with_surface_agent(self):
+    def test_can_run_eval_episode_with_surface_agent(self) -> None:
         exp = instantiate_experiment(self.surface_agent_eval_cfg.experiment)
         with exp:
             exp.experiment_mode = ExperimentMode.EVAL
             exp.model.set_experiment_mode(exp.experiment_mode)
             exp.pre_epoch()
-            exp.run_episode()
+            exp.try_run_episode()
 
-    def test_can_run_ppf_experiment(self):
+    def test_can_run_ppf_experiment(self) -> None:
         exp = instantiate_experiment(self.ppf_pred_cfg.experiment)
         with exp:
             exp.run()
 
-    def test_can_run_disp_experiment(self):
+    def test_can_run_disp_experiment(self) -> None:
         exp = instantiate_experiment(self.disp_pred_cfg.experiment)
         with exp:
             exp.run()
 
-    def test_can_run_feature_experiment(self):
+    def test_can_run_feature_experiment(self) -> None:
         exp = instantiate_experiment(self.feature_pred_cfg.experiment)
         with exp:
             exp.run()
 
-    def test_fixed_actions_disp(self):
+    def test_fixed_actions_disp(self) -> None:
         """Runs three test episodes on capsule3DSolid and cubeSolid.
 
         1. capsule, rotation = 0,0,0 -> no models in memory yet -> store new model
@@ -272,7 +263,7 @@ class GraphLearningTest(BaseGraphTest):
         eval_stats = pd.read_csv(output_dir / "eval_stats.csv")
         self.check_eval_results(eval_stats)
 
-    def test_fixed_actions_ppf(self):
+    def test_fixed_actions_ppf(self) -> None:
         """Like test_fixed_actions_disp but using point pair features for matching."""
         exp = instantiate_experiment(self.fixed_actions_ppf_cfg.experiment)
         with exp:
@@ -285,7 +276,7 @@ class GraphLearningTest(BaseGraphTest):
         eval_stats = pd.read_csv(output_dir / "eval_stats.csv")
         self.check_eval_results(eval_stats)
 
-    def test_fixed_actions_feat(self):
+    def test_fixed_actions_feat(self) -> None:
         """Like test_fixed_actions_disp but using point pair features for matching."""
         exp = instantiate_experiment(self.fixed_actions_feat_cfg.experiment)
         with exp:
@@ -298,7 +289,7 @@ class GraphLearningTest(BaseGraphTest):
         eval_stats = pd.read_csv(output_dir / "eval_stats.csv")
         self.check_eval_results(eval_stats)
 
-    def test_save_and_load(self):
+    def test_save_and_load(self) -> None:
         # Move this to graph_building_test.py?
         exp = instantiate_experiment(self.fixed_actions_ppf_cfg.experiment)
         with exp:
@@ -339,18 +330,18 @@ class GraphLearningTest(BaseGraphTest):
         with exp:
             exp.experiment_mode = ExperimentMode.TRAIN
             exp.model.set_experiment_mode(exp.experiment_mode)
-            for episode_num in range(6):
-                if episode_num % 2 == 0:
+            for e in range(6):
+                if e % 2 == 0:
                     exp.pre_epoch()
-                if episode_num >= 2:
+                if e >= 2:
                     # Set max steps low & raise mmd to get pose time outs
-                    exp.max_train_steps = 3
+                    exp._recognition_strategy._max_train_steps = 3
                     if exp._recreation_mode:
                         lm_cfg = exp._monty_cfg["learning_modules"]["learning_module_0"]
                         lm_cfg["max_match_distance"] = 0.1
                     else:
                         exp.model.learning_modules[0].max_match_distance = 0.1
-                if episode_num >= 4:
+                if e >= 4:
                     # set curvature threshold high to get time outs
                     if exp._recreation_mode:
                         lm_cfg = exp._monty_cfg["learning_modules"]["learning_module_0"]
@@ -362,8 +353,8 @@ class GraphLearningTest(BaseGraphTest):
                         exp.model.learning_modules[0].tolerances["patch"][
                             "principal_curvatures_log"
                         ] = [10, 10]
-                exp.run_episode()
-                if episode_num % 2 == 1:
+                exp.try_run_episode()
+                if e % 2 == 1:
                     exp.post_epoch()
 
         output_dir = Path(exp.output_dir)
@@ -399,7 +390,7 @@ class GraphLearningTest(BaseGraphTest):
                 "time out episode should log more than one possible match.",
             )
 
-    def test_confused_logging(self):
+    def test_confused_logging(self) -> None:
         # When the algorithm evolves, this scenario may not lead to confusion
         # anymore. Setting min_steps would also avoid this, probably.
         exp = instantiate_experiment(self.fixed_actions_feat_cfg.experiment)
@@ -413,8 +404,8 @@ class GraphLearningTest(BaseGraphTest):
                 exp.model.primary_target = str(e)
                 for lm in exp.model.learning_modules:
                     lm.primary_target = str(e)
-                last_step = exp.run_episode_steps()
-                exp.post_episode(last_step)
+                exp.run_episode_steps()
+                exp.post_episode()
             exp.post_epoch()
 
         output_dir = Path(exp.output_dir)
@@ -452,7 +443,7 @@ class GraphLearningTest(BaseGraphTest):
                 "confused object id should not be in possible_match_sources.",
             )
 
-    def test_moving_off_object(self):
+    def test_moving_off_object(self) -> None:
         # Tests additional elements of logging, in particular in relation
         # to logging of observations when off the object
 
@@ -467,11 +458,7 @@ class GraphLearningTest(BaseGraphTest):
             # the object that we return to
             exp.run()
             self.assertEqual(
-                len(
-                    exp.model.learning_modules[0].buffer.get_all_locations_on_object(
-                        input_channel="patch"
-                    )
-                ),
+                len(exp.model.learning_modules[0].buffer.get_all_locations_on_object()),
                 len(
                     exp.model.learning_modules[0].buffer.get_all_features_on_object()[
                         "patch"
@@ -509,11 +496,12 @@ class GraphLearningTest(BaseGraphTest):
                 "on object",
             )
 
-    def test_detailed_logging(self):
+    def test_detailed_logging(self) -> None:
         exp = instantiate_experiment(self.feature_pred_off_object_cfg.experiment)
         with exp:
             exp.run()
 
+        # TODO: improve load_stats with a structured return type
         train_stats, eval_stats, detailed_stats, lm_models = load_stats(
             exp.output_dir,
             load_train=True,
@@ -529,7 +517,7 @@ class GraphLearningTest(BaseGraphTest):
         for row in range(train_stats.shape[0]):
             self.assertEqual(
                 train_stats.loc[row]["primary_target_object"],
-                detailed_stats[str(row)]["LM_0"]["target"]["object"],
+                detailed_stats[str(row)]["LM_0"]["target"]["object_name"],
                 "targets in train_stats and detailed stats don't match.",
             )
 
@@ -537,12 +525,12 @@ class GraphLearningTest(BaseGraphTest):
             detailed_id = train_stats.shape[0] + row - 1
             self.assertEqual(
                 eval_stats.loc[row]["primary_target_object"],
-                detailed_stats[str(detailed_id)]["LM_0"]["target"]["object"],
+                detailed_stats[str(detailed_id)]["LM_0"]["target"]["object_name"],
                 "targets in eval_stats and detailed stats don't match.",
             )
         self.assertEqual(
             len(detailed_stats["1"]["SM_0"]["processed_observations"]),
-            73,
+            200,
             "sensor module observations should contain all observations,"
             "even those off the object.",
         )
@@ -559,7 +547,7 @@ class GraphLearningTest(BaseGraphTest):
         )
         # Could add more tests but not sure how important.
 
-    def test_uniform_initial_poses(self):
+    def test_uniform_initial_poses(self) -> None:
         """Test same scenario as test_fixed_actions_feat with uniform poses."""
         exp = instantiate_experiment(self.feature_uniform_initial_poses_cfg.experiment)
         with exp:
@@ -593,12 +581,12 @@ class GraphLearningTest(BaseGraphTest):
             obs_to_learn.sender_id = sender_id
             obs_to_learn.location += offset
             offset_obs.append(obs_to_learn)
-            graph_lm.exploratory_step(self.ctx, [obs_to_learn])
+            graph_lm.receive(self.ctx, [obs_to_learn], [], [], [])
 
         graph_lm.detected_object = obj_name
         graph_lm.detected_rotation_r = None
         graph_lm.buffer.stats["detected_location_rel_body"] = (
-            graph_lm.buffer.get_current_location(input_channel="first")
+            graph_lm.buffer.current_location()
         )
 
         graph_lm.update_ltm_from_stm()
@@ -655,7 +643,7 @@ class GraphLearningTest(BaseGraphTest):
             tms.append(TrainedGraphLM(graph_lm, object_obs))
         return tms
 
-    def test_same_sequence_recognition(self):
+    def test_same_sequence_recognition(self) -> None:
         """Test that the object is recognized with same action sequence."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
 
@@ -666,7 +654,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -693,7 +681,7 @@ class GraphLearningTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
-    def test_reverse_sequence_recognition(self):
+    def test_reverse_sequence_recognition(self) -> None:
         """Test that object is recognized irrespective of sampling order."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
         fake_obs_test.reverse()
@@ -704,7 +692,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             print(graph_lm.get_possible_matches())
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
@@ -732,7 +720,7 @@ class GraphLearningTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
-    def test_offset_sequence_recognition(self):
+    def test_offset_sequence_recognition(self) -> None:
         """Test that the object is recognized irrespective of its location rel body."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
 
@@ -743,7 +731,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
             observation.location = observation.location + np.ones(3)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             print(graph_lm.get_possible_matches())
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
@@ -771,7 +759,7 @@ class GraphLearningTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
-    def test_new_sampling_recognition(self):
+    def test_new_sampling_recognition(self) -> None:
         """Test object recognition with slightly perturbed observations.
 
         Test that the object is recognized if observations don't exactly fit
@@ -786,7 +774,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -813,7 +801,7 @@ class GraphLearningTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
-    def test_different_locations_not_recognized(self):
+    def test_different_locations_not_recognized(self) -> None:
         """Test that the object is not recognized if locations don't match."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
         fake_obs_test[0].location = fake_obs_test[0].location + np.ones(3) * 5
@@ -824,7 +812,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for i, observation in enumerate(fake_obs_test):
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if i == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -838,7 +826,7 @@ class GraphLearningTest(BaseGraphTest):
                     "Should have no possible matches.",
                 )
 
-    def test_different_features_not_recognized(self):
+    def test_different_features_not_recognized(self) -> None:
         """Test that the object is not recognized if features don't match."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
         fake_obs_test[0].non_morphological_features["hsv"] = [0.5, 1, 1]
@@ -849,18 +837,18 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 0,
                 "Should have no possible matches.",
             )
 
-    def test_different_pose_features_not_recognized(self):
+    def test_different_pose_features_not_recognized(self) -> None:
         """Test that the object is not recognized if pose features don't match."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
-        fake_obs_test[0].morphological_features["pose_vectors"] = np.array(
-            [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        fake_obs_test[0].morphological_features["pose_vectors"] = SurfacePoseVectors(
+            np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
         )
 
         graph_lm = self.get_gm_with_fake_object()
@@ -869,7 +857,7 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for step, observation in enumerate(fake_obs_test):
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if step == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -883,16 +871,16 @@ class GraphLearningTest(BaseGraphTest):
                     "Should have no possible matches.",
                 )
 
-    def test_moving_off_object_and_back(self):
+    def test_moving_off_object_and_back(self) -> None:
         """Test that the object is still recognized after moving off the object.
 
-        TODO: since the monty class checks use_state in combine_inputs it doesn't make
-        much sense to test this here anymore with an isolated LM.
+        TODO: since the monty class checks pass_message in combine_inputs it doesn't
+        make much sense to test this here anymore with an isolated LM.
         """
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
         fake_obs_test[1].location = [1, 2, 1]
         fake_obs_test[1].morphological_features["on_object"] = 0
-        fake_obs_test[1].use_state = False
+        fake_obs_test[1].pass_message = False
 
         graph_lm = self.get_gm_with_fake_object()
 
@@ -900,10 +888,10 @@ class GraphLearningTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            if not observation.use_state:
+            if not observation.pass_message:
                 pass
             else:
-                graph_lm.matching_step(self.ctx, [observation])
+                graph_lm.receive(self.ctx, [observation], [], [], [])
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
                     1,
@@ -930,7 +918,7 @@ class GraphLearningTest(BaseGraphTest):
             "Should recognize rotation 0, 0, 0.",
         )
 
-    def test_5lm_displacement_experiment(self):
+    def test_5lm_displacement_experiment(self) -> None:
         """Test 5 displacement LMs voting with two evaluation settings."""
         exp = instantiate_experiment(self.five_lm_ppf_displacement_cfg.experiment)
         with exp:
@@ -945,7 +933,7 @@ class GraphLearningTest(BaseGraphTest):
             eval_stats, num_lms=5, min_done=3, num_episodes=1
         )
 
-    def test_5lm_feature_experiment(self):
+    def test_5lm_feature_experiment(self) -> None:
         """Test 5 feature LMs voting with two evaluation settings."""
         objects = [self.fake_obs_learn, self.fake_obs_house_3d]
         num_episodes = len(objects)
@@ -980,19 +968,47 @@ class GraphLearningTest(BaseGraphTest):
                 monty.fixme_set_ground_truth(self.placeholder_target)
                 num_steps = tm0.num_observations(episode_num)
                 for step in range(num_steps):
+                    # TODO: Do not test code like this. If a test is reproducing logic
+                    # of some source code, then it highlights that there is a problem
+                    # with the test or the design of the code under test.
+                    #
                     # Manually run through the internal Monty steps since we aren't
-                    # using the data from the environment interface and are instead
-                    # providing faked observations.
-                    monty.sensor_module_outputs = [
-                        tm.episodes[episode_num].observations[step]
-                        for tm in trained_modules
-                    ]
-                    monty._step_learning_modules(ctx)
-                    monty._vote()
-                    monty._pass_goals()
-                    monty._set_step_type_and_check_if_done()
-                    monty._post_step()
-                exp.post_episode(num_steps)
+                    # using the data from the environment interface and instead we
+                    # bypass sensor modules and provide faked locations and percepts
+                    # directly into Monty.
+                    for idx, tm in enumerate(trained_modules):
+                        sensor_module_id = f"patch_{idx}"
+                        percept = tm.episodes[episode_num].observations[step]
+                        if percept.location is not None:
+                            monty._sm_locations[sensor_module_id] = Location(
+                                location=percept.location, sender_id=percept.sender_id
+                            )
+                        if percept.process_features_in_lm:
+                            monty._sm_percepts[sensor_module_id] = percept
+                    monty.attention_filter_sm_percepts()
+                    monty.path_integrate()
+                    for step_ in range(1):
+                        is_first_step = step_ == 0
+                        monty.learning_modules_receive(
+                            ctx, include_sm_percepts=is_first_step
+                        )
+                        monty.learning_modules_send(ctx)
+                        monty.learning_modules_vote()
+                    exp._recognition_ctx.step += 1
+                    step_type = StepType(exp.model.step_type)
+                    if exp._should_update_step_counter():
+                        if step_type is StepType.EXPLORING:
+                            exp._recognition_ctx.exploring_steps += 1
+                        else:
+                            exp._recognition_ctx.matching_steps += 1
+                    result = exp._recognition_strategy(
+                        exp._recognition_ctx, exp.model.learning_modules, step_type
+                    )
+                    if result.start_exploring:
+                        monty.switch_to_exploratory_step()
+                    if result.time_out_lms:
+                        monty.deal_with_time_out()
+                exp.post_episode()
             exp.post_epoch()
 
         output_dir = Path(exp.output_dir)

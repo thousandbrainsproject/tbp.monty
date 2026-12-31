@@ -20,34 +20,30 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/surf_agent_2ob
 # @package _global_
 
 defaults:
+  - /monty: graph
+  - /monty/motor_system: surface
+  - /monty/learning_module: evidence_tutorial_surf_agent_2obj_unsupervised
+  # We will use the default surface sensor modules
+  - /monty/sensor_module: camera_surf_raw0
+  - /monty/connectivity: 1lm_1sm
+  - /environment: mujoco_ycb_surf_agent
+  - /env_interface: tutorial_train_2obj_random
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
   # This configuration will take 1000 exploratory steps (`exp1000`) after recognizing the object to
   # collect more information about it. It also requires at least 100 train steps (`t100`) before
   # recognizing an object to avoid early misclassifications when we have few objects in
   # memory.
-  - /monty: graph_exp1000_e3_t100_tot2500
-  - /monty/motor_system_config: surface
-  - /monty/learning_module: evidence_tutorial_surf_agent_2obj_unsupervised
-  # We will use the default surface sensor modules (one habitat surface patch, one logging view finder)
-  - /monty/sensor_module: camera_surf
-  - /monty/connectivity: 1lm_1sm
-  - /environment: habitat_ycb_surf_agent
-  - /env_interface: tutorial_train_2obj_random
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /termination: any1_any_mfgm_t100e3exp1000_t2000e500tot5000
   - /logging: basic_info_monty_runs
+  - /telemetry: info
 
 experiment:
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
   config:
     show_sensor_output: false
-    max_train_steps: 2000
-    max_eval_steps: 500
-    max_total_steps: 5000
     n_train_epochs: 3
     n_eval_epochs: 3
     model_name_or_path: ''
-    match_criterion:
-      _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-      count: 1
     seed: 42
     supervised_lm_ids: []
     do_eval: false
@@ -76,21 +72,8 @@ learning_module_0:
     patch:
       # Weighting saturation and value less since these might change under different
       # lighting conditions.
-      hsv: ${np.array:[1, 0.5, 0.5]}
+      hsv: ${np.array:[2, 0.5, 0.5]}
   x_percent_threshold: 20
-  # Thresholds to use for when two points are considered different enough to
-  # both be stored in memory.
-  graph_delta_thresholds:
-    patch:
-      distance: 0.01
-      pose_vectors: ${np.array:[np.pi / 8, np.pi * 2, np.pi * 2]}
-      principal_curvatures_log:
-      - 1.0
-      - 1.0
-      hsv:
-      - 0.1
-      - 1
-      - 1
   # object_evidence_threshold sets a minimum threshold on the amount of evidence we have
   # for the current object in order to converge; while we can also set min_steps
   # for the experiment, this puts a more stringent requirement that we've had
@@ -112,7 +95,6 @@ Additionally, we inspect the configuration in `src/tbp/monty/conf/env_interface/
 
 do_train: true
 train_env_interface_args:
-  parent_to_child_mapping: null
   # Here we specify which objects to learn. We are going to use the mug and bowl
   # from the YCB dataset.
   object_names:
@@ -132,7 +114,7 @@ Besides these crucial changes, we have also made a few minor adjustments to simp
 To run this experiment, call the `run.py` script with an experiment name as the `experiment` argument like so:
 
 ```shell
-python run.py experiment=tutorial/surf_agent_2obj_unsupervised
+uv run python run.py experiment=tutorial/surf_agent_2obj_unsupervised
 ```
 
 # Inspecting the Results
@@ -140,13 +122,13 @@ Once complete, you can inspect the simulation results and visualize the learned 
 
 ![](../../figures/how-to-use-monty/unsupervised_stats.png)
 
-During epoch 0, Monty saw the mug and bowl objects for the first time. Since the observations collected during these episodes do not match any objects stored in memory, Monty reports that `no_match` has been found in the **primary_performance_column**. When no match has been found, Monty creates a new object ID for the unrecognized object and stores the learned model in memory. In the **result** column, we see that the new IDs for the mug and bowl are `new_object_0` and `new_object_1`, respectively. The objects don't have meaningful names, since no labels are provided.
+During epoch 0, Monty saw the mug and bowl objects for the first time. Since the observations collected during these episodes do not match any objects stored in memory, Monty reports that `no_match` has been found in the **primary_performance_column**. When no match has been found, Monty creates a new object ID for the unrecognized object and stores the learned model in memory. In the **result** column, we see that the new IDs for the mug and bowl are `new_object0` and `new_object1`, respectively. The objects don't have meaningful names, since no labels are provided.
 
 In all subsequent episodes, Monty correctly identified the objects as indicated by `correct` in the **primary_performance** column. When Monty finds a match for an object in its memory, it does not simply terminate the episode. Instead, it continues to explore the object for `num_exploratory_steps` steps and then updates the object model with the new information collected during the episode.
 
 Note that Monty receives minimal information about when a new epoch has started, with the only indication of this being that evidence scores are reset to 0 (an assumption which we intend to relax in the future). If a new object was introduced in the second or third epoch it should again detect no_match and learn a new model for this object. Also note that for logging purposes we save which object was sensed during each episode and what model was updated or associated with this object. Monty has no access to this information. It can happen that multiple objects are merged into one object or that multiple models are learned for one object. This is tracked in `mean_objects_per_graph` and `mean_graphs_per_object` in the .csv statistics as well as in `possible_match_sources` for each model to calculate whether the performance was `correct` or `confused`.
 
-We can visualize how models are acquired and refined by plotting an object's model after different epochs. To do so, create a script and paste in the following code. The name and location of the script is arbitrary, but we called it `unsupervised_learning_analysis.py` and placed it at `~/monty_scripts`.
+We can visualize how models are acquired and refined by plotting an object's model after different epochs. To do so, create a script and paste in the following code. Name the script `unsupervised_learning_analysis.py`, place it in the project director, and run it: `uv run python unsupervised_learning_analysis.py`.
 ```python
 from pathlib import Path
 
@@ -174,12 +156,11 @@ fig = plt.figure(figsize=(8, 3))
 for epoch in range(n_epochs):
     ax = fig.add_subplot(1, n_epochs, epoch + 1, projection="3d")
     plot_graph(graphs[epoch], ax=ax)
-    ax.view_init(95, 90, 0)
+    ax.view_init(125, 115, 0)
     ax.set_title(f"epoch {epoch}")
 fig.suptitle("Bowl Object Models")
 fig.tight_layout()
 plt.show()
-
 ```
 After running this script, you should see a plot with three views of the bowl object model at each epoch like so:
 

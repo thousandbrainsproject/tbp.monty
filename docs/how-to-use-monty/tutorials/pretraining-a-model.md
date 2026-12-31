@@ -13,7 +13,7 @@ Our model will have one surface agent connected to one sensor module connected t
 > [!NOTE]
 > **Don't have the YCB Dataset Downloaded?**
 >
-> You can find instructions for downloading the YCB dataset [here](../getting-started.md#41-download-the-ycb-dataset). Alternatively, you can run these experiments using the built-in Habitat primitives, such as `capsule3DSolid` and `cubeSolid`. Simply change the items in the  `object_names` list.
+> You can find instructions for downloading the YCB dataset [here](../getting-started.md#41-download-the-ycb-dataset). Alternatively, you can run these experiments using the built-in simulator primitives, such as `capsule3DSolid` and `cubeSolid`. Simply change the items in the  `object_names` list.
 >
 
 
@@ -27,10 +27,10 @@ Monty experiments are defined and configured using [Hydra](https://hydra.cc/). T
     - `logging`: Specifies which loggers should be used.
     - `monty_config`: Configuration for the Monty model.
       - `monty_class`: `Monty` The type of Monty model to use, e.g. for evidence-based graph matching: `MontyForEvidenceGraphMatching`.
-      - `monty_args`: Arguments supplied to the Monty class.
+      - `monty_args`: Arguments supplied to the Monty class, if any.
       - `sensor_modules`: `Mapping[str:Mapping]` Sensor module configurations.
       - `learning_modules`: `Mapping[str:Mapping]` Learning module configurations.
-      - `motor_system_config`: Configuration of the motor system and motor policies.
+      - `motor_system`: Configuration of the motor system and motor policies.
       - `sm_to_agent_dict`: Connectivity mapping of which sensors connect to which sensor modules.
       - `sm_to_lm_matrix`: Connectivity mapping of which sensor modules connect to which learning modules.
       - `lm_to_lm_matrix`: Hierarchical connectivity between learning modules.
@@ -43,6 +43,7 @@ Monty experiments are defined and configured using [Hydra](https://hydra.cc/). T
     - `train_env_interface_args`: Specifies how the interface should interact with the environment. For instance, which objects should be shown in what episodes and in which orientations and locations.
     - `eval_env_interface_class`: environment `Interface`
     - `eval_env_interface_args`: Same purpose as `train_env_interface_args` but allows for presenting Monty with different conditions between training and evaluation.
+    - `recognition_strategy`: The recognition strategy decides when an experiment episode is over.
 
 # Setting up the Experiment Config for Pretraining
 
@@ -54,6 +55,7 @@ To follow along, open the `src/tbp/monty/conf/experiment/tutorial/surf_agent_2ob
 defaults:
   # ...
   - /logging: silent_warning_train
+  - /telemetry: warning
 
 experiment:
   _target_: tbp.monty.frameworks.experiments.pretraining_experiments.MontySupervisedObjectPretrainingExperiment
@@ -61,13 +63,13 @@ experiment:
     # ...
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}
-      run_name: surf_agent_1lm_2obj_train
+      run_name: surf_agent_2obj_train
 ```
 
 > [!NOTE]
 > **Where Logs and Models are Saved**
 >
-> Loggers have `output_dir` and `run_name` parameters, and since we will use `run.py`, the output will be saved to `OUTPUT_DIR/RUN_NAME`. The `MontySupervisedObjectPretrainingExperiment` suffixes `pretrained`, so the final model will be stored at `OUTPUT_DIR/RUN_NAME/pretrained`, which in our case will be `~/tbp/results/monty/projects/surf_agent_1lm_2obj_train/pretrained`.
+> Loggers have `output_dir` and `run_name` parameters, and since we will use `run.py`, the output will be saved to `OUTPUT_DIR/RUN_NAME`. The `MontySupervisedObjectPretrainingExperiment` suffixes `pretrained`, so the final model will be stored at `OUTPUT_DIR/RUN_NAME/pretrained`, which in our case will be `~/tbp/results/monty/projects/surf_agent_2obj_train/pretrained`.
 >
 
 Next, we specify which objects the model will train on in the dataset, including the rotations in which the objects will be presented. The following code specifies two objects ("mug" and "banana") and 14 unique rotations, which means that both the mug and the banana will be shown 14 times, each time in a different rotation. During each of the overall 28 episodes, the sensors will move over the respective object and collect multiple observations to update the model of the object.
@@ -92,9 +94,8 @@ Opening `src/tbp/monty/conf/env_interface/tutorial_train_2obj_predefined.yaml` w
 
 do_train: true
 train_env_interface_args:
-  parent_to_child_mapping: null
   # Here we specify which objects to learn. "mug" and "banana" come from the YCB dataset.
-  # If you don't have the YCB dataset, replace with names from habitat (e.g.,
+  # If you don't have the YCB dataset, replace with MuJoCo primitive object names (e.g.,
   # "capsule3DSolid", "cubeSolid", etc.).
   object_names:
   - mug
@@ -106,7 +107,7 @@ train_env_interface_args:
 train_env_interface_class: ${monty.class:tbp.monty.experiment.environment.OneObjectPerEpisodeInterface}
 ```
 
-The constant `${constants.rotations_all}` is used in our pretraining and many of our benchmark experiments since the rotations it returns provide a good set of views from all around the object. Its name comes from picturing an imaginary cube surrounding an object. If we look at the object from each of the cube's faces, we get 6 unique views that typically cover most of the object's surface. We can also look at the object from each of the cube's 8 corners which provides an extra set of views that help fill in any gaps. The 14 rotations provided by `${constants.rotations_all}` will rotate the object as if an observer were looking at the object from each of the cube's faces and corners like so:
+The constant `${constants.rotations_all}` is used in our pretraining and many of our benchmark experiments since the rotations it returns provide a good set of views from all around the object. Picture an imaginary cube surrounding an object. If we look at the object from each of the cube's faces, we get 6 unique views that typically cover most of the object's surface. We can also look at the object from each of the cube's 8 corners which provides an extra set of views that help fill in any gaps. The 14 rotations provided by `${constants.rotations_all}` will rotate the object as if an observer were looking at the object from each of the cube's faces and corners like so:
 
 ![learned_models](../../figures/how-to-use-monty/cube_face_and_corner_views_spam.png)
 
@@ -114,29 +115,31 @@ Now we define the entire configuration that specifies one complete Monty experim
 
 ```yaml
 # @package _global_
-
 # The configuration for the pretraining experiment.
 defaults:
   # The Monty configuration details.
-  - /monty: graph_exp500_e3_t3_tot2500
+  - /monty: graph
   # The Monty motor system configuration specific to a surface agent.
-  - /monty/motor_system_config: surface_curvature_informed_5_goal0
+  - /monty/motor_system: surface_curvature_informed_5_goal0
   # The Monty learning module configuration.
   - /monty/learning_module: graph_1lm
   # The Monty sensor module configuration.
   #
   # One surface patch for training and one view-finder probe for initializing each
   # episode and logging.
-  - /monty/sensor_module: camera_surf_rgba_raw0
+  - /monty/sensor_module: camera_surf_rgba
   # The Monty connectivity configuration.
   - /monty/connectivity: 1lm_1sm
   # The environment configuration.
-  - /environment: habitat_ycb_surf_agent
+  - /environment: mujoco_ycb_surf_agent
   # The environment interface configures how the experiment controls the environment.
   - /env_interface: tutorial_train_2obj_predefined
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
+  # The termination configuration decides when an episode ends.
+  - /termination: any1_train_steps_3_500_tot6000
   # The logging configuration.
   - /logging: silent_warning_train
+  - /telemetry: warning
 
 experiment:
   # The MontySupervisedObjectPretrainingExperiment will provide the model with the
@@ -144,29 +147,23 @@ experiment:
   _target_: tbp.monty.frameworks.experiments.pretraining_experiments.MontySupervisedObjectPretrainingExperiment
   config:
     show_sensor_output: false
-    max_train_steps: 1000
-    max_eval_steps: 500
-    max_total_steps: 6000
     n_train_epochs: ${constants.rotations_all_count}
     n_eval_epochs: 3
     model_name_or_path: ''
-    match_criterion:
-      _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-      count: 1
     seed: 42
     supervised_lm_ids: all
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}
       # Ensure the run name is unique per experiment configuration.
-      run_name: surf_agent_1lm_2obj_train
+      run_name: surf_agent_2obj_train
 ```
 
 Briefly, we specified our experiment class and the number of epochs to run. We also configured a [logger](../logging-and-analysis.md) and a training environment interface to initialize our objects at different orientations for each episode. `/monty/*` composes multiple configs that together describe the complete sensorimotor modeling system. Here is a short breakdown of its components:
 
-- `/monty: graph_exp500_e3_t3_tot2500`: The top-level Monty configuration that specifies how many exploratory, eval, train, and total steps to take.
-- `/monty/motor_system_config: surface_curvature_informed_5_goal0`: A motor system configuration that specifies a motor policy to use. This policy here will move orthogonal to the surface of the object with a preference of following principal curvatures that are sensed.
+- `/monty: graph`: The top-level Monty configuration that specifies which Monty implementation to use.
+- `/monty/motor_system: surface_curvature_informed_5_goal0`: A motor system configuration that specifies a motor policy to use. This policy here will move orthogonal to the surface of the object with a preference of following principal curvatures that are sensed.
 - `/monty/learning_module: graph_1lm`: Specifies a single `GraphLM` that constructs a graph of the object being explored.
-- `/monty/sensor_module: camera_surf_rgba_raw0`: Specifies two sensor modules. One will be a `CameraSM` with `is_surface_sm=True` (a small sensory patch for a surface agent). The sensor module will extract the given list of features for each patch. We won't save raw observations here since it is memory-intensive and only required for detailed logging/plotting. The other will be a `Probe` which we can use for logging. We could also store raw observations from the viewfinder for later visualization/analysis if needed. This sensor module is not connected to a learning module and, therefore, is not used for learning. It is called `view_finder` since it helps initialize each episode on the object.
+- `/monty/sensor_module: camera_surf_rgba`: Specifies two sensor modules. One will be a `CameraSM` with `is_surface_sm=True` (a small sensory patch for a surface agent). The sensor module will extract the given list of features for each patch. We won't save raw observations here since it is memory-intensive and only required for detailed logging/plotting. The other will be an `ExperimentSensorModule` functioning like a probe, which we can use for logging. We could also store raw observations from the viewfinder for later visualization/analysis if needed. This sensor module is not connected to a learning module and, therefore, is not used for learning. It is called `view_finder` since it helps initialize each episode on the object.
 
 To get an idea of what each sensor module sees and the information passed on to the learning module, check out the documentation on [sensor modules](../../how-monty-works/sensor-module.md). To learn more about how learning modules construct object graphs from sensor output, refer to the [graph building](../../how-monty-works/learning-module/object-models.md#graph-building) documentation.
 
@@ -174,10 +171,10 @@ To get an idea of what each sensor module sees and the information passed on to 
 
 To run this experiment, call the `run.py` script with the experiment name as the `experiment` argument.
 ```shell
-python run.py experiment=tutorial/surf_agent_2obj_train
+uv run python run.py experiment=tutorial/surf_agent_2obj_train
 ```
 
-This will take a few minutes to complete and then you can inspect and visualize the learned models. To do so, create a script and paste in the following code. The location and name of the script is unimportant, but we called it `pretraining_tutorial_analysis.py` and placed it outside of the repository at `~/monty_scripts`.
+This will take a few minutes to complete and then you can inspect and visualize the learned models. To do so, create a script and paste in the following code. Name the script `pretraining_tutorial_analysis.py`, place it in the project directory, and run it: `uv run python pretraining_tutorial_analysis.py`.
 
 ```python
 from pathlib import Path
@@ -188,7 +185,7 @@ from tbp.monty.frameworks.utils.logging_utils import load_stats
 from tbp.monty.frameworks.utils.plot_utils_dev import plot_graph
 
 # Specify where pretraining data is stored.
-exp_path = Path("~/tbp/results/monty/projects/surf_agent_1lm_2obj_train").expanduser()
+exp_path = Path("~/tbp/results/monty/projects/surf_agent_2obj_train").expanduser()
 pretrained_dict = exp_path / "pretrained"
 
 train_stats, eval_stats, detailed_stats, lm_models = load_stats(

@@ -51,8 +51,11 @@ from tbp.monty.frameworks.environments.positioning_procedures import (
 from tbp.monty.frameworks.models.abstract_monty_classes import Observations
 from tbp.monty.frameworks.models.motor_system_state import AgentState, MotorSystemState
 from tbp.monty.frameworks.sensors import SensorID
-from tbp.monty.frameworks.utils.spatial_arithmetics import get_angle_beefed_up
-from tbp.monty.geometry import Rotation
+from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    get_angle_beefed_up,
+    normalize,
+)
+from tbp.monty.geometry import Rotation, SurfaceNormal
 from tbp.monty.math import VectorXYZ
 from tbp.monty.memento import Memento, Snapshotable
 
@@ -371,6 +374,61 @@ def fixme_undo_last_action(
     raise TypeError(f"Invalid action: {last_action}")
 
 
+def derive_set_agent_pose_for_jump_from_goal(
+    goal: Goal, agent_id: AgentID, desired_object_distance: float
+) -> SetAgentPose:
+    """Derive the `SetAgentPose` action from a goal.
+
+    Args:
+        goal: The goal to jump towards and observe.
+        agent_id: The ID of the agent to jump.
+        desired_object_distance: The desired distance between the agent and the
+            target surface. The agent jumps to 1.5x this distance, so that it starts a
+            bit further away from the object, and can then move forward if it is
+            indeed facing it. This reduces the risk of collision should the LM that
+            generated the goal have a poorer pose hypothesis of the object.
+
+    Returns:
+        A `SetAgentPose` action.
+
+    Raises:
+        KeyError: If the goal does not contain pose vectors.
+        TypeError: If the pose vectors do not contain a SurfaceNormal.
+    """
+    try:
+        match goal.morphological_features["pose_vectors"]:
+            case SurfaceNormal(value):
+                target_observed_surface_normal = normalize(value)
+            case _:
+                raise TypeError("Pose vectors must contain a SurfaceNormal")
+    except KeyError as err:
+        raise KeyError("Goal for jump must contain pose vectors") from err
+
+    surface_displacement = (
+        target_observed_surface_normal * desired_object_distance * 1.5
+    )
+
+    assert goal.location is not None, "Goal must have a location"
+    target_agent_location = goal.location + surface_displacement
+
+    # The agent should look down at the surface normal: invert it
+    target_agent_vec = (-1) * target_observed_surface_normal
+
+    yaw_angle = math.atan2(-target_agent_vec[0], -target_agent_vec[2])
+    pitch_angle = math.asin(target_agent_vec[1])
+
+    # Should rotate by pitch degrees around x, and by yaw degrees around y (and
+    # no change about z, which would correspond to roll)
+    scipy_combined_orientation = Rotation.from_euler("xy", [pitch_angle, yaw_angle])
+    target_quat = qt.quaternion(*scipy_combined_orientation.as_quat())
+
+    return SetAgentPose(
+        agent_id=agent_id,
+        location=tuple(target_agent_location.tolist()),
+        rotation_quat=target_quat,
+    )
+
+
 class PredefinedPolicy(MotorPolicy):
     """Policy that follows an action sequence read from file.
 
@@ -435,11 +493,11 @@ class PredefinedPolicy(MotorPolicy):
         self.episode_step = memento["episode_step"]
 
 
-class JumpToGoal(MotorPolicy):
-    """Policy that takes observation as input.
+class JumpToObserveGoal(MotorPolicy):
+    """Policy that moves to observe a pose specified by a goal.
 
-    TODO(tslominski-tbp): Use percept.on_object to check if we're on the object instead
-    of relying on PositioningProcedure.depth_at_center for undo check.
+    Requires that the goal provides a surface normal and its location. The agent will
+    then attempt a jump to a pose such that it looks down at this surface normal.
     """
 
     _undo_action: Action | None
@@ -447,20 +505,28 @@ class JumpToGoal(MotorPolicy):
     _pre_jump_state: AgentState | None
     _undo_actions: list[Action]
 
-    def __init__(self, agent_id: AgentID, sensor_id: SensorID) -> None:
+    def __init__(
+        self,
+        agent_id: AgentID,
+        sensor_id: SensorID,
+        desired_object_distance: float,
+    ) -> None:
         """Initialize policy.
 
         Args:
             agent_id: The agent ID
             sensor_id: The sensor ID to use for depth at center calculation.
+            desired_object_distance: The desired distance between the agent and the
+                target surface; the jump itself goes to 1.5x this distance.
         """
         self._agent_id = agent_id
         self._sensor_id = sensor_id
+        self._desired_object_distance = desired_object_distance
 
         # TODO: make this part of `__init__()` after `reset()` is removed.
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
-    def _init_JumpToGoal(self) -> None:  # noqa: N802
+    def _init_JumpToObserveGoal(self) -> None:  # noqa: N802
         self._undo_action = None
         self._reset_jump_state()
 
@@ -484,22 +550,22 @@ class JumpToGoal(MotorPolicy):
         pass
 
     def reset(self) -> None:
-        self._init_JumpToGoal()
+        self._init_JumpToObserveGoal()
 
     def __call__(
         self,
         ctx: RuntimeContext,
-        observations: Observations,
+        observations: Observations,  # noqa: ARG002
         state: MotorSystemState,
-        percept: Message,  # noqa: ARG002
+        percept: Message,
         goal: Goal | None,
     ) -> MotorPolicyResult:
         """Return a motor policy result containing the next actions to take.
 
         This policy should always be called twice. The first call will generate actions
-        to jump to the goal. The second call is necessary to check if we should undo the
-        jump. If undo is needed, the second call will return undo actions. Otherwise,
-        the second call will return None.
+        to jump to observe the goal. The second call is necessary to check if we should
+        undo the jump. If undo is needed, the second call will return undo actions.
+        Otherwise, the second call will return None.
 
         Args:
             ctx: The runtime context.
@@ -508,7 +574,7 @@ class JumpToGoal(MotorPolicy):
                 Defaults to None.
             percept: The percept from (as of this writing) the first sensor
                 module.
-            goal: The goal to jump to. Should not be None.
+            goal: The goal to observe.
 
         Returns:
             A MotorPolicyResult that contains the actions to take or None if the policy
@@ -536,7 +602,7 @@ class JumpToGoal(MotorPolicy):
           - But if goal is None and we didn't just jump, that's an error.
         """
         if self._is_jumping:
-            result = self._maybe_undo(observations)
+            result = self._maybe_undo(percept)
             if result is not None:
                 return result
             if not goal:
@@ -555,19 +621,19 @@ class JumpToGoal(MotorPolicy):
 
     def _maybe_undo(
         self,
-        observations: Observations,
+        percept: Message,
     ) -> MotorPolicyResult | None:
         """Handle the outcome of a jump.
 
         Args:
-            observations: The observations from the environment.
+            percept: The percept observed after the jump.
 
         Returns:
             Either a `MotorPolicyResult` with undo actions, which should be immediately
             returned by the caller, or `None` which allows the caller to continue
             execution.
         """
-        if self._should_undo(observations):
+        if self._should_undo(percept):
             logger.debug("Returning to previous position")
             result = MotorPolicyResult(self._undo_actions)
             self._reset_jump_state()
@@ -579,31 +645,6 @@ class JumpToGoal(MotorPolicy):
 
         self._reset_jump_state()
         return None
-
-    def _derive_set_agent_pose_from_goal(self, goal: Goal) -> SetAgentPose:
-        """Derive the `SetAgentPose` action from the driving goal.
-
-        TODO: The desired_object_distance should be used here to determine SetAgentPose
-        and not in the GoalGenerator.
-
-        Returns:
-            A `SetAgentPose` action.
-        """
-        target_agent_vec = goal.morphological_features["pose_vectors"][0]
-
-        yaw_angle = math.atan2(-target_agent_vec[0], -target_agent_vec[2])
-        pitch_angle = math.asin(target_agent_vec[1])
-
-        # Should rotate by pitch degrees around x, and by yaw degrees around y (and
-        # no change about z, which would correspond to roll)
-        scipy_combined_orientation = Rotation.from_euler("xy", [pitch_angle, yaw_angle])
-        target_quat = qt.quaternion(*scipy_combined_orientation.as_quat())
-
-        return SetAgentPose(
-            agent_id=self._agent_id,
-            location=goal.location,
-            rotation_quat=target_quat,
-        )
 
     def _reset_jump_state(self) -> None:
         self._is_jumping = False
@@ -617,7 +658,7 @@ class JumpToGoal(MotorPolicy):
 
         Args:
             state: The current state of the motor system.
-            goal: The goal to jump to.
+            goal: The goal to jump to observe.
 
         Returns:
             A list of jump actions to take.
@@ -642,7 +683,9 @@ class JumpToGoal(MotorPolicy):
                 == self._pre_jump_state.sensors[first_sensor].rotation
             ), "Sensors are not identical in pose"
 
-        set_agent_pose = self._derive_set_agent_pose_from_goal(goal)
+        set_agent_pose = derive_set_agent_pose_for_jump_from_goal(
+            goal, self._agent_id, self._desired_object_distance
+        )
 
         self._is_jumping = True
 
@@ -679,24 +722,22 @@ class JumpToGoal(MotorPolicy):
 
         return actions
 
-    def _should_undo(self, observations: Observations) -> bool:
+    def _should_undo(self, percept: Message) -> bool:
         """Check if the jump should be undone.
 
+        A jump is undone when the post-jump percept is not on the object. This
+        covers both jumping into empty space and jumping inside an object's
+        geometry (where the sensor no longer produces an on-object percept).
+
         Args:
-            observations: The observations from the environment.
+            percept: The percept observed after the jump.
 
         Returns:
             True if the jump should be undone, False otherwise.
         """
-        # TODO: Replace this with a check that the percept is on-object.
-        depth_at_center = PositioningProcedure.depth_at_center(
-            agent_id=self._agent_id,
-            observations=observations,
-            sensor_id=self._sensor_id,
-        )
-        should_undo = depth_at_center >= 1.0
+        should_undo = not percept.get_on_object()
         if should_undo:
-            logger.debug("No object visible from hypothesis jump, or inside object!")
+            logger.debug("Not on object after hypothesis jump, undoing it!")
         return should_undo
 
 
@@ -724,7 +765,7 @@ class InformedPolicy(BasePolicy):
 
         Args:
             use_goal_driven_actions: Whether to enable the motor system to
-                attempt to jump (i.e. teleport) the agent to a specified goal.
+                attempt to jump (i.e. teleport) the agent to observe a specified goal.
             **kwargs: Additional keyword arguments.
         """
         super().__init__(**kwargs)
@@ -853,30 +894,6 @@ class InformedPolicy(BasePolicy):
         """
         pass
 
-    def _derive_set_agent_pose_from_goal(self, goal: Goal) -> SetAgentPose:
-        """Derive the `SetAgentPose` action from the driving goal.
-
-        Returns:
-            A `SetAgentPose` action.
-        """
-        target_loc = goal.location
-        target_agent_vec = goal.morphological_features["pose_vectors"][0]
-
-        yaw_angle = math.atan2(-target_agent_vec[0], -target_agent_vec[2])
-        pitch_angle = math.asin(target_agent_vec[1])
-
-        # Should rotate by pitch degrees around x, and by yaw degrees around y (and
-        # no change about z, which would correspond to roll)
-        scipy_combined_orientation = Rotation.from_euler("xy", [pitch_angle, yaw_angle])
-
-        target_quat = qt.quaternion(*scipy_combined_orientation.as_quat())
-
-        return SetAgentPose(
-            agent_id=self.agent_id,
-            location=target_loc,
-            rotation_quat=target_quat,
-        )
-
     def _reset_jump_state(self) -> None:
         """Clear the jump state."""
         self._is_jumping = False
@@ -891,7 +908,7 @@ class InformedPolicy(BasePolicy):
 
         Args:
             state: The current state of the motor system.
-            goal: The goal to jump to.
+            goal: The goal to jump to observe.
 
         Returns:
             A list of jump actions to take.
@@ -916,7 +933,9 @@ class InformedPolicy(BasePolicy):
                 == self._pre_jump_state.sensors[first_sensor].rotation
             ), "Sensors are not identical in pose"
 
-        set_agent_pose = self._derive_set_agent_pose_from_goal(goal)
+        set_agent_pose = derive_set_agent_pose_for_jump_from_goal(
+            goal, self.agent_id, self.desired_object_distance
+        )
 
         self._is_jumping = True
 
@@ -1040,19 +1059,7 @@ class NaiveScanPolicy(InformedPolicy):
 
         Returns:
             A MotorPolicyResult that contains the actions to take.
-
-        Raises:
-            StopIteration: If the spiral has completed.
         """
-        if self.steps_per_action * self.fixed_amount >= 90:
-            # Raise "StopIteration" to notify the environment interface we need to stop
-            # the experiment.
-            # TODO: We used to use iterators, which would automatically handle
-            #       StopIteration. This is no longer the case, so we need to find a
-            #       better way to handle policy declaring episode termination.
-            #       It feels like an experimental concern inside a runtime policy.
-            raise StopIteration
-
         self.check_cycle_action()
         self.step_on_action += 1
         return MotorPolicyResult([self._naive_scan_actions[self.current_action_id]])
@@ -1104,16 +1111,16 @@ class SurfacePolicy(InformedPolicy):
     def __init__(
         self,
         alpha,
-        desired_object_distance=0.025,
+        desired_object_distance: float,
         **kwargs,
     ) -> None:
         """Initialize policy.
 
         Args:
-            desired_object_distance: Distance to maintain from the surface; used for
-                touch_object and move-forward. Defaults to 0.025.
             alpha: to what degree should the move_tangentially direction be the
                 same as the last step or totally random? 0~same as before, 1~random walk
+            desired_object_distance: Distance to maintain from the surface; used for
+                touch_object, move-forward, and jumping to observe a goal.
             **kwargs: ?
         """
         super().__init__(**kwargs)
@@ -1645,7 +1652,7 @@ class SurfacePolicy(InformedPolicy):
         Returns:
             degrees that the agent needs to turn
         """
-        original_surface_normal = percept.get_surface_normal()
+        original_surface_normal = percept.surface_normal()
 
         inverse_quaternion_rotation = self.get_inverse_agent_rot(state)
 
@@ -1848,9 +1855,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
                 percept.location,
             )
             if "pose_vectors" in percept.morphological_features:
-                self.tangent_norms.append(
-                    percept.morphological_features["pose_vectors"][0]
-                )
+                self.tangent_norms.append(percept.surface_normal())
             else:
                 self.tangent_norms.append(None)
 
@@ -1886,8 +1891,8 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
             # orientation
             # TODO: This value doesn't seem to be used anywhere
             z_defined_pc = (
-                percept.get_surface_normal(),
-                percept.get_curvature_directions(),
+                percept.surface_normal(),
+                percept.curvature_directions(),
             )
         else:
             z_defined_pc = None
@@ -1985,7 +1990,7 @@ class SurfacePolicyCurvatureInformed(SurfacePolicy):
         self.check_for_preference_change()
 
         pc_for_use = self.determine_pc_for_use(percept)
-        pc_dirs = percept.get_curvature_directions()
+        pc_dirs = percept.curvature_directions()
         # Select the PC directions for use
         selected_pc_dir = pc_dirs[pc_for_use]
 

@@ -9,6 +9,8 @@
 
 from typing import Protocol
 
+from tbp.monty.experiment.primary_target import PrimaryTarget
+from tbp.monty.experiment.recognition_status import RecognitionStatus
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 
 __all__ = [
@@ -19,6 +21,13 @@ __all__ = [
 class ExperimentLearningModule(Protocol):
     """Experiment interface to a Learning Module."""
 
+    stepwise_target_object: str | None
+    """The class label of the object that sensory input is coming from."""
+    stepwise_targets_list: list[str | None]
+    """Each step's ``stepwise_target_object``, one entry per step."""
+    NO_LABEL: str = "no_label"
+    """Sentinel value indicating the lack of stepwise target object."""
+
     def reset_stm(self) -> None:
         """Reset short-term memory buffer.
 
@@ -26,7 +35,9 @@ class ExperimentLearningModule(Protocol):
         """
         ...
 
-    def fixme_reset_ground_truth(self, primary_target=None) -> None:
+    def fixme_reset_ground_truth(
+        self, primary_target: PrimaryTarget | None = None
+    ) -> None:
         """Reset internal state based on ground truth.
 
         Args:
@@ -52,3 +63,6 @@ class ExperimentLearningModule(Protocol):
             mode: The experiment mode.
         """
         ...
+
+    @property
+    def recognition_status(self) -> RecognitionStatus: ...

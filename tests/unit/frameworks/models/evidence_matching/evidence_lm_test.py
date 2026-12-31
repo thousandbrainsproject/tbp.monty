@@ -10,18 +10,71 @@
 from __future__ import annotations
 
 import copy
+import unittest
+from dataclasses import dataclass
+from typing import Literal
+from unittest.mock import MagicMock, call, patch, sentinel
 
 import numpy as np
+from hypothesis import given
+from hypothesis import strategies as st
+from omegaconf import OmegaConf
 
+from tbp.monty.cmp import Message
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.models.evidence_matching.learning_module import (
     EvidenceGraphLM,
 )
 from tbp.monty.frameworks.models.goal_generation import EvidenceGoalGenerator
+from tbp.monty.geometry import Rotation, SurfacePoseVectors
+from tests import HYDRA_ROOT
 from tests.unit.resources.unit_test_utils import BaseGraphTest
 
 
 class EvidenceLMTest(BaseGraphTest):
+    def test_object_id_features_are_unique_and_float32_safe(self):
+        """Keep YCB and expanded compositional IDs distinct, including together."""
+        config_dir = HYDRA_ROOT / "env_interface"
+        ycb_ids = list(
+            OmegaConf.load(
+                config_dir / "eval_77obj_predefined.yaml"
+            ).eval_env_interface_args.object_names
+        )
+        compositional_ids = []
+        for config_name in (
+            "train_cows_large_predefined",
+            "train_cows_large_2d_children_predefined",
+        ):
+            compositional_ids.extend(
+                OmegaConf.load(
+                    config_dir / f"{config_name}.yaml"
+                ).train_env_interface_args.object_names
+            )
+        self.assertEqual(len(ycb_ids), 77)
+        self.assertEqual(len(compositional_ids), 126)
+        graph_lm = EvidenceGraphLM(
+            max_match_distance=0.005, tolerances={}, feature_weights={}
+        )
+        for dataset, object_ids in (
+            ("ycb", ycb_ids),
+            ("expanded_compositional", compositional_ids),
+            ("combined", ycb_ids + compositional_ids),
+        ):
+            with self.subTest(dataset=dataset):
+                seen = {}
+                for object_id in object_ids:
+                    feature = graph_lm._object_id_to_features(object_id)
+                    self.assertNotIn(
+                        feature,
+                        seen,
+                        f"Object ID collision: {object_id} and {seen.get(feature)}",
+                    )
+                    seen[feature] = object_id
+                    self.assertEqual(int(np.float32(feature)), feature, object_id)
+                    self.assertEqual(
+                        graph_lm._object_id_to_features(object_id), feature, object_id
+                    )
+
     def setUp(self):
         super().setUp()
 
@@ -29,7 +82,6 @@ class EvidenceLMTest(BaseGraphTest):
             elapsed_steps_factor=10,
             min_post_goal_success_steps=5,
             x_percent_scale_factor=0.75,
-            desired_object_distance=0.03,
         )
 
     def get_elm_with_fake_object(
@@ -57,15 +109,15 @@ class EvidenceLMTest(BaseGraphTest):
         )
         graph_lm.mode = ExperimentMode.TRAIN
         for observation in fake_obs:
-            graph_lm.exploratory_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
         graph_lm.detected_object = "new_object0"
         graph_lm.detected_rotation_r = None
         graph_lm.buffer.stats["detected_location_rel_body"] = (
-            graph_lm.buffer.get_current_location(input_channel="first")
+            graph_lm.buffer.current_location()
         )
 
         self.assertEqual(
-            len(graph_lm.buffer.get_all_locations_on_object(input_channel="first")),
+            len(graph_lm.buffer.get_all_locations_on_object()),
             len(fake_obs),
             f"Should have stored exactly {fake_obs} locations in the buffer.",
         )
@@ -111,19 +163,19 @@ class EvidenceLMTest(BaseGraphTest):
 
         # Train on second object
         obj_two_target = copy.deepcopy(self.placeholder_target)
-        obj_two_target["object"] = "new_object1"
+        obj_two_target.object_name = "new_object1"
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=obj_two_target)
         for observation in fake_obs_two:
-            graph_lm.exploratory_step(self.ctx, [observation])
-        graph_lm.detected_object = obj_two_target["object"]
+            graph_lm.receive(self.ctx, [observation], [], [], [])
+        graph_lm.detected_object = obj_two_target.object_name
         graph_lm.detected_rotation_r = None
         graph_lm.buffer.stats["detected_location_rel_body"] = (
-            graph_lm.buffer.get_current_location(input_channel="first")
+            graph_lm.buffer.current_location()
         )
 
         self.assertEqual(
-            len(graph_lm.buffer.get_all_locations_on_object(input_channel="first")),
+            len(graph_lm.buffer.get_all_locations_on_object()),
             len(fake_obs_two),
             f"Should have stored exactly {fake_obs_two} locations in the buffer.",
         )
@@ -159,8 +211,7 @@ class EvidenceLMTest(BaseGraphTest):
         num_steps_checked_symmetry = 0
         for i in range(12):
             observation = fake_obs_test[i % 4]
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             # since we don't have a monty class here we have to call this check
             # manually. Usually monty class coordinates terminal condition checks and
             # updates to symmetry count.
@@ -213,8 +264,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         target_evidence = 1
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -226,12 +276,12 @@ class EvidenceLMTest(BaseGraphTest):
                 "Should match to new_object0.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["graph_id"],
+                graph_lm._get_current_mlh()["graph_id"],
                 "new_object0",
                 "new_object0 should be the mlh at every step.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["evidence"],
+                graph_lm._get_current_mlh()["evidence"],
                 target_evidence,
                 "Since we have exact matches, evidence should be incremented by "
                 "2 at each step (1 for pose match and 1 for feature match).",
@@ -239,9 +289,68 @@ class EvidenceLMTest(BaseGraphTest):
             target_evidence += 2
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
+        )
+
+    def test_location_only_step_displaces_hypotheses_elm(self):
+        """A location-only step displaces hypotheses without updating evidence.
+
+        A percept carrying a new location but no features (process_features_in_lm=False)
+        is routed by matching_step to _location_only_step, which advances every
+        hypothesis location by its pose-rotated displacement while leaving evidence
+        and the MLH identity untouched.
+        """
+        fake_obs_test = copy.deepcopy(self.fake_obs_learn)
+
+        graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
+        graph_lm.mode = ExperimentMode.EVAL
+        graph_lm.reset_stm()
+        graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
+        for observation in fake_obs_test:
+            graph_lm.receive(self.ctx, [observation], [], [], [])
+
+        mlh_before = copy.deepcopy(graph_lm._get_current_mlh())
+        last_location_before = graph_lm.buffer.last_location.copy()
+        graph_id = mlh_before["graph_id"]
+        mlh_id = mlh_before["mlh_id"]
+        mlh_pose = graph_lm._hypotheses[graph_id].poses[mlh_id].copy()
+
+        displacement = np.array([0.1, 0.2, 0.3])
+        percept_args = copy.deepcopy(self.default_percept_args)
+        percept_args["location"] = last_location_before + displacement
+        percept_args["process_features_in_lm"] = False
+        location_only = Message(**percept_args)
+
+        graph_lm.path_integrate([location_only])
+        graph_lm.receive(self.ctx, [location_only], [], [], [])
+
+        mlh_after = graph_lm._get_current_mlh()
+        np.testing.assert_allclose(
+            mlh_after["location"],
+            mlh_before["location"] + mlh_pose @ displacement,
+            err_msg="MLH location should shift by its pose-rotated displacement.",
+        )
+        self.assertEqual(
+            mlh_after["graph_id"],
+            mlh_before["graph_id"],
+            "MLH object identity should be invariant under displacement.",
+        )
+        self.assertEqual(
+            mlh_after["mlh_id"],
+            mlh_before["mlh_id"],
+            "MLH index should be invariant under displacement.",
+        )
+        self.assertEqual(
+            mlh_after["evidence"],
+            mlh_before["evidence"],
+            "Evidence should not change on a location-only step.",
+        )
+        np.testing.assert_array_equal(
+            graph_lm.buffer.last_location,
+            last_location_before + displacement,
+            err_msg="last_location should advance to the new sensed location.",
         )
 
     def test_reverse_sequence_recognition_elm(self):
@@ -256,8 +365,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         target_evidence = 1
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -269,12 +377,12 @@ class EvidenceLMTest(BaseGraphTest):
                 "Should match to new_object0.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["graph_id"],
+                graph_lm._get_current_mlh()["graph_id"],
                 "new_object0",
                 "new_object0 should be the mlh at every step.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["evidence"],
+                graph_lm._get_current_mlh()["evidence"],
                 target_evidence,
                 "Since we have exact matches, evidence should be incremented by "
                 "2 at each step (1 for pose match and 1 for feature match).",
@@ -282,7 +390,7 @@ class EvidenceLMTest(BaseGraphTest):
             target_evidence += 2
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
         )
@@ -299,8 +407,7 @@ class EvidenceLMTest(BaseGraphTest):
         target_evidence = 1
         for observation in fake_obs_test:
             observation.location = observation.location + np.ones(3)
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -312,12 +419,12 @@ class EvidenceLMTest(BaseGraphTest):
                 "Should match to new_object0.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["graph_id"],
+                graph_lm._get_current_mlh()["graph_id"],
                 "new_object0",
                 "new_object0 should be the mlh at every step.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["evidence"],
+                graph_lm._get_current_mlh()["evidence"],
                 target_evidence,
                 "Since we have exact matches, evidence should be incremented by "
                 "2 at each step (1 for pose match and 1 for feature match).",
@@ -325,7 +432,7 @@ class EvidenceLMTest(BaseGraphTest):
             target_evidence += 2
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
         )
@@ -346,8 +453,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for observation in fake_obs_test:
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
@@ -359,13 +465,13 @@ class EvidenceLMTest(BaseGraphTest):
                 "Should match to new_object0.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["graph_id"],
+                graph_lm._get_current_mlh()["graph_id"],
                 "new_object0",
                 "new_object0 should be the mlh at every step.",
             )
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
         )
@@ -381,8 +487,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for i, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if i < 2:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -407,8 +512,7 @@ class EvidenceLMTest(BaseGraphTest):
         # Observe 4 / 5 of the available features
         for ii in range(4):
             observation = fake_obs_test[ii]
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
 
         if not focus_on_pose:
             # Since up to now we had identical evidence for both cube and house, we give
@@ -558,22 +662,21 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         # We start at evidence 0 since we don't get feature evidence at initialization
         for target_evidence, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             self.assertEqual(
                 len(graph_lm.get_possible_matches()),
                 1,
                 "Should have exactly 1 possible match.",
             )
             self.assertEqual(
-                graph_lm.get_current_mlh()["evidence"],
+                graph_lm._get_current_mlh()["evidence"],
                 target_evidence,
                 "Since none of the features match we should only be getting evidence "
                 "from morphology which is 1 at each step (since m matches perfectly).",
             )
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
         )
@@ -581,8 +684,8 @@ class EvidenceLMTest(BaseGraphTest):
     def test_different_pose_features_not_recognized_elm(self):
         """Test that the object is not recognized if pose features don't match."""
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
-        fake_obs_test[0].morphological_features["pose_vectors"] = np.array(
-            [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        fake_obs_test[0].morphological_features["pose_vectors"] = SurfacePoseVectors(
+            np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
         )
 
         graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
@@ -591,8 +694,7 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.reset_stm()
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         for step, observation in enumerate(fake_obs_test):
-            graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-            graph_lm.matching_step(self.ctx, [observation])
+            graph_lm.receive(self.ctx, [observation], [], [], [])
             if step == 0:
                 self.assertEqual(
                     len(graph_lm.get_possible_matches()),
@@ -600,28 +702,28 @@ class EvidenceLMTest(BaseGraphTest):
                     "Should have one possible match at first step.",
                 )
                 self.assertEqual(
-                    graph_lm.get_current_mlh()["evidence"],
+                    graph_lm._get_current_mlh()["evidence"],
                     1,
                     "First step should have evidence 1 since features match and poses"
                     " are just being initialized.",
                 )
             elif step == 1:
                 self.assertGreater(
-                    graph_lm.get_current_mlh()["evidence"],
+                    graph_lm._get_current_mlh()["evidence"],
                     1,
                     "Second step should still have evidence >1 since initialized pose"
                     " is still possible.",
                 )
             elif step == 2:
                 self.assertLess(
-                    graph_lm.get_current_mlh()["evidence"],
+                    graph_lm._get_current_mlh()["evidence"],
                     1,
                     "Third step should have evidence <1 since initialized pose"
                     " is not valid anymore -> subtracting 1.",
                 )
             elif step == 3:
                 self.assertLess(
-                    graph_lm.get_current_mlh()["evidence"],
+                    graph_lm._get_current_mlh()["evidence"],
                     0,
                     "Fourth step should have evidence <0 since initialized pose"
                     " is not valid anymore -> subtracting 1.",
@@ -638,13 +740,13 @@ class EvidenceLMTest(BaseGraphTest):
         Test that the object is still recognized after moving off the object
         and that evidence is not incremented in that step.
 
-        TODO: since the monty class checks use_state in combine_inputs it doesn't make
-        much sense to test this here anymore with an isolated LM.
+        TODO: since the monty class checks pass_message in combine_inputs it doesn't
+        make much sense to test this here anymore with an isolated LM.
         """
         fake_obs_test = copy.deepcopy(self.fake_obs_learn)
         fake_obs_test[1].location = [1, 2, 1]
         fake_obs_test[1].morphological_features["on_object"] = 0
-        fake_obs_test[1].use_state = False
+        fake_obs_test[1].pass_message = False
 
         graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
 
@@ -653,11 +755,10 @@ class EvidenceLMTest(BaseGraphTest):
         graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
         target_evidence = 1
         for step, observation in enumerate(fake_obs_test):
-            if not observation.use_state:
+            if not observation.pass_message:
                 pass
             else:
-                graph_lm.add_lm_processing_to_buffer_stats(lm_processed=True)
-                graph_lm.matching_step(self.ctx, [observation])
+                graph_lm.receive(self.ctx, [observation], [], [], [])
                 # If we are off the object, no evidence should be added
                 if observation.morphological_features["on_object"] != 0 and step > 0:
                     target_evidence += 2
@@ -672,19 +773,265 @@ class EvidenceLMTest(BaseGraphTest):
                     "Should match to new_object0.",
                 )
                 self.assertEqual(
-                    graph_lm.get_current_mlh()["graph_id"],
+                    graph_lm._get_current_mlh()["graph_id"],
                     "new_object0",
                     "new_object0 should be the mlh at every step.",
                 )
                 self.assertEqual(
-                    graph_lm.get_current_mlh()["evidence"],
+                    graph_lm._get_current_mlh()["evidence"],
                     target_evidence,
                     "Since we have exact matches, evidence should be incremented by "
                     "2 at each step (1 for pose match and 1 for feature match).",
                 )
 
         self.assertListEqual(
-            list(graph_lm.get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
+            list(graph_lm._get_current_mlh()["rotation"].as_euler("xyz", degrees=True)),
             [0, 0, 0],
             "Should recognize rotation 0, 0, 0.",
         )
+
+    def test_receive_raises_errors_from_evidence_update_threads(self) -> None:
+        graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
+        graph_lm.use_multithreading = True
+        graph_lm.mode = ExperimentMode.EVAL
+        graph_lm.reset_stm()
+        graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
+        graph_lm.receive(self.ctx, [self.fake_obs_learn[0]], [], [], [])
+
+        with (
+            patch.object(
+                graph_lm, "_update_evidence", side_effect=RuntimeError("thread error")
+            ),
+            self.assertRaisesRegex(RuntimeError, "thread error"),
+        ):
+            graph_lm.receive(self.ctx, [self.fake_obs_learn[1]], [], [], [])
+
+    def test_receive_votes_raises_errors_from_vote_update_threads(self) -> None:
+        graph_lm = self.get_elm_with_fake_object(self.fake_obs_learn)
+        graph_lm.use_multithreading = True
+        graph_lm.mode = ExperimentMode.EVAL
+        graph_lm.reset_stm()
+        graph_lm.fixme_reset_ground_truth(primary_target=self.placeholder_target)
+        graph_lm.receive(self.ctx, [self.fake_obs_learn[0]], [], [], [])
+
+        with (
+            patch.object(
+                graph_lm,
+                "_update_evidence_with_vote",
+                side_effect=RuntimeError("thread error"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "thread error"),
+        ):
+            graph_lm.receive_votes({"new_object0": [self.fake_obs_learn[0]]})
+
+
+MAX_MATCH_DISTANCE = 0.01
+TERMINAL_STATES = [None, "match", "no_match", "time_out"]
+
+terminal_states = st.sampled_from(TERMINAL_STATES)
+
+not_match_terminal_states = st.sampled_from(
+    [state for state in TERMINAL_STATES if state != "match"]
+)
+
+
+@dataclass
+class GatingCase:
+    on_object: bool
+    terminal_state: Literal["match", "no_match", "time_out"] | None
+    mlh_on_model: bool
+
+
+off_object_gating_cases = st.builds(
+    GatingCase,
+    on_object=st.just(value=False),
+    terminal_state=terminal_states,
+    mlh_on_model=st.booleans(),
+)
+
+not_match_gating_cases = st.builds(
+    GatingCase,
+    on_object=st.just(value=True),
+    terminal_state=not_match_terminal_states,
+    mlh_on_model=st.booleans(),
+)
+
+off_model_gating_cases = st.builds(
+    GatingCase,
+    on_object=st.just(value=True),
+    terminal_state=terminal_states,
+    mlh_on_model=st.just(value=False),
+)
+
+
+class GetOutputTest(unittest.TestCase):
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM._mlh_on_model"
+    )
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM._get_current_mlh"
+    )
+    def test_returns_message_with_pass_message_true_when_all_gating_conditions_met(
+        self,
+        get_current_mlh_mock: MagicMock,
+        mlh_on_model_mock: MagicMock,
+    ) -> None:
+        get_current_mlh_mock.return_value = {
+            "graph_id": "mug",
+            "rotation": Rotation.identity(),
+        }
+        mlh_on_model_mock.return_value = True
+        lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+        lm.buffer = MagicMock()
+        lm.buffer.get_currently_on_object.return_value = True
+        lm.terminal_state = "match"
+
+        message = lm.get_output()
+
+        self.assertTrue(message.pass_message)
+
+    @given(
+        gating_case=st.one_of(
+            off_object_gating_cases,
+            not_match_gating_cases,
+            off_model_gating_cases,
+        )
+    )
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM._mlh_on_model"
+    )
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM._get_current_mlh"
+    )
+    def test_returns_message_with_pass_message_false_when_any_gating_condition_fails(
+        self,
+        get_current_mlh_mock: MagicMock,
+        mlh_on_model_mock: MagicMock,
+        gating_case: GatingCase,
+    ) -> None:
+        get_current_mlh_mock.return_value = {
+            "graph_id": "mug",
+            "rotation": Rotation.identity(),
+        }
+        mlh_on_model_mock.return_value = gating_case.mlh_on_model
+        lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+        lm.buffer = MagicMock()
+        lm.buffer.get_currently_on_object.return_value = gating_case.on_object
+        lm.terminal_state = gating_case.terminal_state
+
+        message = lm.get_output()
+
+        self.assertFalse(message.pass_message)
+
+
+distances_within_max_match = st.floats(min_value=0.0, max_value=MAX_MATCH_DISTANCE)
+
+distances_beyond_max_match = st.floats(
+    min_value=MAX_MATCH_DISTANCE, max_value=10 * MAX_MATCH_DISTANCE, exclude_min=True
+)
+
+
+@dataclass
+class MlhOnModelCase:
+    distances: list[float]
+    mlh_on_model: bool
+
+
+@st.composite
+def mlh_on_model_cases(draw: st.DrawFn) -> MlhOnModelCase:
+    num_channels = draw(st.integers(min_value=1, max_value=4))
+    num_within = draw(st.integers(min_value=0, max_value=num_channels))
+    within = draw(
+        st.lists(distances_within_max_match, min_size=num_within, max_size=num_within)
+    )
+    num_beyond = num_channels - num_within
+    beyond = draw(
+        st.lists(distances_beyond_max_match, min_size=num_beyond, max_size=num_beyond)
+    )
+    distances = draw(st.permutations(within + beyond))
+    return MlhOnModelCase(distances=distances, mlh_on_model=num_within > 0)
+
+
+class MlhOnModelTest(unittest.TestCase):
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM.get_all_known_object_ids"
+    )
+    def test_returns_false_when_mlh_has_no_location(
+        self,
+        get_all_known_object_ids_mock: MagicMock,
+    ) -> None:
+        get_all_known_object_ids_mock.return_value = [sentinel.graph_id]
+        lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+
+        on_model = lm._mlh_on_model({"graph_id": sentinel.graph_id, "location": None})
+
+        self.assertFalse(on_model)
+
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM.get_all_known_object_ids"
+    )
+    def test_returns_false_when_mlh_object_is_unknown(
+        self,
+        get_all_known_object_ids_mock: MagicMock,
+    ) -> None:
+        get_all_known_object_ids_mock.return_value = [sentinel.graph_id]
+        lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+
+        on_model = lm._mlh_on_model(
+            {"graph_id": sentinel.unknown_graph_id, "location": np.zeros(3)}
+        )
+
+        self.assertFalse(on_model)
+
+    @given(mlh_on_model_case=mlh_on_model_cases())
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM.get_input_channels_in_graph"
+    )
+    @patch(
+        "tbp.monty.frameworks.models.evidence_matching.learning_module.EvidenceGraphLM.get_all_known_object_ids"
+    )
+    def test_queries_each_channel_graph_and_returns_whether_mlh_is_on_model(
+        self,
+        get_all_known_object_ids_mock: MagicMock,
+        get_input_channels_in_graph_mock: MagicMock,
+        mlh_on_model_case: MlhOnModelCase,
+    ) -> None:
+        get_all_known_object_ids_mock.return_value = [sentinel.graph_id]
+        channels = [MagicMock() for _ in mlh_on_model_case.distances]
+        get_input_channels_in_graph_mock.return_value = channels
+        graph_mocks = []
+        for distance in mlh_on_model_case.distances:
+            graph_mock = MagicMock()
+            graph_mock.find_nearest_neighbors.return_value = np.array([distance])
+            graph_mocks.append(graph_mock)
+        lm = EvidenceGraphLM(
+            max_match_distance=MAX_MATCH_DISTANCE, tolerances={}, feature_weights={}
+        )
+        lm.graph_memory = MagicMock()
+        lm.graph_memory.get_graph.side_effect = graph_mocks
+        mlh_location_sentinel = np.array([1.0, 2.0, 3.0])
+
+        on_model = lm._mlh_on_model(
+            {"graph_id": sentinel.graph_id, "location": mlh_location_sentinel}
+        )
+
+        for channel, get_graph_call, graph_mock in zip(
+            channels,
+            lm.graph_memory.get_graph.call_args_list,
+            graph_mocks,
+            strict=True,
+        ):
+            self.assertEqual(get_graph_call, call(sentinel.graph_id, channel))
+            (query,), kwargs = graph_mock.find_nearest_neighbors.call_args
+            np.testing.assert_array_equal(query, [mlh_location_sentinel])
+            self.assertEqual(kwargs, {"num_neighbors": 1, "return_distance": True})
+
+        self.assertEqual(on_model, mlh_on_model_case.mlh_on_model)

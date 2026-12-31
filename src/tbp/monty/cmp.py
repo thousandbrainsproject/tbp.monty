@@ -9,12 +9,48 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from typing import Any, Literal
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from typing import Any, ClassVar, Literal, Protocol
 
 import numpy as np
 import numpy.typing as npt
 
-from tbp.monty.frameworks.models.buffer import BufferEncoder
+from tbp.monty.geometry import (
+    OrientationMatrix,
+    SurfaceNormal,
+    SurfacePoseVectors,
+)
+
+
+class HasOptionalLocation(Protocol):
+    @property
+    def location(self) -> npt.NDArray[np.float64] | None: ...
+
+
+class Location:
+    """Location message."""
+
+    _location: npt.NDArray[np.float64]
+    """Location to communicate."""
+    _sender_id: str
+    """ID of the sender."""
+
+    def __init__(
+        self,
+        location: npt.NDArray[np.float64],
+        sender_id: str,
+    ):
+        self._location = location
+        self._sender_id = sender_id
+
+    @property
+    def location(self) -> npt.NDArray[np.float64]:
+        return self._location
+
+    @property
+    def sender_id(self) -> str:
+        return self._sender_id
 
 
 class Message:
@@ -38,9 +74,15 @@ class Message:
             pose_vectors of shape (3,3) and pose_fully_defined (bool).
         non_morphological_features: dictionary of non-morphological features.
         confidence: message confidence. In range [0,1].
-        use_state: boolean indicating whether the message should be used or not.
+        pass_message: boolean indicating whether the message should be delivered to
+            the receiver (as opposed to withheld, e.g. on motor-only steps).
         sender_id: string identifying the sender of the message.
         sender_type: string identifying the type of sender. Can be "SM" or "LM".
+        process_features_in_lm: boolean indicating whether the receiving learning
+            module should process the message's features, as opposed to treating it
+            as a location-only message that only syncs the receiver's sense of the
+            sensor location. Note that the message may still carry features even when
+            this is False (e.g. so the motor system can use them).
     """
 
     def __init__(
@@ -50,9 +92,10 @@ class Message:
         morphological_features: dict[str, Any],
         non_morphological_features: dict[str, Any],
         confidence: float,
-        use_state: bool,
+        pass_message: bool,
         sender_id: str,
         sender_type: Literal["SM", "LM"],
+        process_features_in_lm: bool,
     ):
         """Initialize a message."""
         self.location = location
@@ -60,18 +103,20 @@ class Message:
         self.morphological_features = morphological_features
         self.non_morphological_features = non_morphological_features
         self.confidence = confidence
-        self.use_state = use_state
+        self.pass_message = pass_message
         self.sender_id = sender_id
         self.sender_type = sender_type
+        self.process_features_in_lm = process_features_in_lm
         self._set_allowable_sender_types()
-        if self.use_state:
+        if self.process_features_in_lm:
             self._check_all_attributes()
 
     def __repr__(self):
         """Return a string representation of the object."""
+        location = np.round(self.location, 3) if self.location is not None else None
         repr_string = (
             f"Message from {self.sender_id}:\n"
-            f"   Location: {np.round(self.location, 3)}.\n"
+            f"   Location: {location}.\n"
             f"   Morphological Features: \n"
         )
         if self.morphological_features is not None:
@@ -80,9 +125,13 @@ class Message:
                 if isinstance(feat_val, np.ndarray):
                     feat_val = np.round(feat_val, 3)
                 if feature == "pose_vectors":
+                    feat_val = np.round(feat_val.value, 3)
                     repr_string += f"       {feature}: \n"
-                    for vector in feat_val:
-                        repr_string += f"           {vector}\n"
+                    if feat_val.ndim == 1:
+                        repr_string += f"           {feat_val}\n"
+                    else:
+                        for vector in feat_val:
+                            repr_string += f"           {vector}\n"
                 else:
                     repr_string += f"       {feature}: {feat_val}\n"
         repr_string += "   Non-Morphological Features: \n"
@@ -94,7 +143,7 @@ class Message:
                 repr_string += f"       {feature}: {feat_val}\n"
         repr_string += (
             f"   Confidence: {self.confidence}\n"
-            f"   Use State: {self.use_state}\n"
+            f"   Pass Message: {self.pass_message}\n"
             f"   Sender Type: {self.sender_type}\n"
         )
         return repr_string
@@ -103,14 +152,30 @@ class Message:
         """Set the allowable sender types of this Message class."""
         self.allowable_sender_types = ("SM", "LM")
 
+    def is_from_sm(self) -> bool:
+        return self.sender_type == "SM"
+
     def transform_morphological_features(self, translation=None, rotation=None):
-        """Apply translation and/or rotation to morphological features."""
+        """Apply translation and/or rotation to morphological features.
+
+        Raises:
+            TypeError: If pose_type is not a SurfacePoseVectors or OrientationMatrix.
+        """
         if translation is not None:
             self.location += translation
         if rotation is not None:
-            self.morphological_features["pose_vectors"] = np.dot(
-                rotation, self.morphological_features["pose_vectors"]
-            )
+            pose_vectors = self.morphological_features["pose_vectors"]
+            match pose_vectors:
+                case SurfacePoseVectors(value=vectors):
+                    self.morphological_features["pose_vectors"] = SurfacePoseVectors(
+                        np.dot(rotation, vectors)
+                    )
+                case OrientationMatrix(value=matrix):
+                    self.morphological_features["pose_vectors"] = OrientationMatrix(
+                        np.dot(rotation, matrix)
+                    )
+                case _:
+                    raise TypeError(f"Cannot transform {type(pose_vectors).__name__}")
 
     def set_displacement(self, displacement, ppf=None):
         """Add displacement (represented as dict) to message.
@@ -132,41 +197,49 @@ class Message:
             raise ValueError(f"Feature {feature_name} not found in message.")
         return feature_val
 
-    def get_nth_pose_vector(self, pose_vector_index):
-        """Return the nth pose vector.
-
-        When self.sender_type == "SM", the first pose vector is the surface normal and
-        the second and third are the curvature directions.
-        When self.sender_type == "LM", the pose vectors correspond to the rotation of
-        the object relative to the model learned of it.
-        """
-        return self.morphological_features["pose_vectors"][pose_vector_index]
-
-    def get_surface_normal(self):
+    def surface_normal(self) -> npt.NDArray[np.float64]:
         """Return the surface normal vector.
 
         Raises:
-            ValueError: If `self.sender_type` is not SM
+            TypeError: If message does not have SurfacePoseVectors or SurfaceNormal
+            ValueError: If message does not have pose vectors
         """
-        if self.sender_type == "SM":
-            return self.get_nth_pose_vector(0)
+        if "pose_vectors" not in self.morphological_features:
+            raise ValueError("Message does not have pose vectors")
 
-        raise ValueError("Sender type must be SM to get surface normal.")
+        match self.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(surface_normal=surface_normal):
+                return surface_normal
+            case SurfaceNormal(value):
+                return value
+            case _:
+                raise TypeError(
+                    "Message does not have SurfacePoseVectors or SurfaceNormal"
+                )
 
     def get_pose_vectors(self):
         """Return the pose vectors."""
         return self.morphological_features["pose_vectors"]
 
-    def get_curvature_directions(self):
+    def curvature_directions(
+        self,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Return the curvature direction vectors.
 
         Raises:
-            ValueError: If `self.sender_type` is not SM
+            ValueError: If message does not have SurfacePoseVectors
         """
-        if self.sender_type == "SM":
-            return self.get_nth_pose_vector(1), self.get_nth_pose_vector(2)
+        if "pose_vectors" not in self.morphological_features:
+            raise ValueError("Message does not have SurfacePoseVectors")
 
-        raise ValueError("Sender type must be SM to get curvature directions.")
+        match self.morphological_features["pose_vectors"]:
+            case SurfacePoseVectors(
+                principal_curvature_1=curvature_1,
+                principal_curvature_2=curvature_2,
+            ):
+                return curvature_1, curvature_2
+            case _:
+                raise ValueError("Message does not have SurfacePoseVectors")
 
     def get_on_object(self):
         """Return whether we think we are on the object or not.
@@ -183,27 +256,34 @@ class Message:
     def _check_all_attributes(self):
         assert "pose_vectors" in self.morphological_features, (
             "pose_vectors should be in morphological_features but keys are "
+            f"{self.morphological_features.keys()}"
         )
-        f"{self.morphological_features.keys()}"
-        # TODO S: may want to test length and angle between vectors as well
-        assert self.morphological_features["pose_vectors"].shape == (
-            3,
-            3,
-        ), "pose should be defined by three orthonormal unit vectors but pose_vectors "
-        f"shape is {self.morphological_features['pose_vectors'].shape}"
+        assert isinstance(
+            self.morphological_features["pose_vectors"],
+            (SurfacePoseVectors, SurfaceNormal, OrientationMatrix),
+        ), (
+            "pose_vectors must be an instance of SurfacePoseVectors, SurfaceNormal, "
+            "or OrientationMatrix but type is "
+            f"{type(self.morphological_features['pose_vectors'])}"
+        )
         assert "pose_fully_defined" in self.morphological_features
         assert isinstance(self.morphological_features["pose_fully_defined"], bool), (
             "pose_fully_defined must be a boolean but type is "
+            f"{type(self.morphological_features['pose_fully_defined'])}"
         )
-        f"{type(self.morphological_features['pose_fully_defined'])}"
-        assert self.location.shape == (3,), (
-            f"Location must be a 3D vector but shape is {self.location.shape}"
-        )
+        if self.location is not None:
+            assert self.location.shape == (3,), (
+                f"Location must be a 3D vector but shape is {self.location.shape}"
+            )
         assert self.confidence >= 0 and self.confidence <= 1, (
             f"Confidence must be in [0,1] but is {self.confidence}"
         )
-        assert isinstance(self.use_state, bool), (
-            f"use_state must be a boolean but is {type(self.use_state)}"
+        assert isinstance(self.pass_message, bool), (
+            f"pass_message must be a boolean but is {type(self.pass_message)}"
+        )
+        assert isinstance(self.process_features_in_lm, bool), (
+            "process_features_in_lm must be a boolean but is "
+            f"{type(self.process_features_in_lm)}"
         )
         assert isinstance(self.sender_id, str), (
             f"sender_id must be string but is {type(self.sender_id)}"
@@ -240,10 +320,11 @@ class Goal(Message):
         morphological_features: dict[str, Any] | None,
         non_morphological_features: dict[str, Any] | None,
         confidence: float,
-        use_state: bool,
+        pass_message: bool,
         sender_id: str,
         sender_type: str,
-        goal_tolerances: dict[str, Any] | None,
+        process_features_in_lm: bool,
+        location_tolerance: float | None,
         info: dict[str, Any] | None = None,
     ):
         """Initialize a goal.
@@ -259,17 +340,21 @@ class Goal(Message):
             non_morphological_features: a dictionary containing non-morphological
               features at the target location or `None`.
             confidence: a float between 0 and 1 representing the confidence in the goal.
-            use_state: a boolean indicating whether the goal should be used.
+            pass_message: a boolean indicating whether the goal should be delivered to
+              the receiver.
             sender_id: the ID of the sender of the goal (e.g., `"LM_0"`).
             sender_type: the type of sender of the goal (e.g., `"GSG"`).
-            goal_tolerances: Dictionary of tolerances that GSGs use when determining
-                whether the current state of the LM matches the driving goal
+            process_features_in_lm: a boolean indicating whether the receiving
+              learning module should process the goal's features, as opposed to
+              treating it as carrying only a target location.
+            location_tolerance: Tolerance that GSGs use when determining
+                whether the current location of the LM matches the driving goal
                 or `None`. As such, a GSG can send a goal with more or less
-                strict tolerances if certain elements of the message (e.g. the location
+                strict tolerance if certain elements of the message (e.g. the location
                 of a mug vs its orientation) are more or less important.
             info: Optional metadata for logging purposes.
         """
-        self.goal_tolerances = goal_tolerances
+        self.location_tolerance = location_tolerance
         self.info = info or {}
 
         super().__init__(
@@ -277,9 +362,10 @@ class Goal(Message):
             morphological_features,
             non_morphological_features,
             confidence,
-            use_state,
+            pass_message,
             sender_id,
             sender_type,
+            process_features_in_lm,
         )
 
     def _set_allowable_sender_types(self):
@@ -291,25 +377,23 @@ class Goal(Message):
         if self.morphological_features is not None:
             assert "pose_vectors" in self.morphological_features, (
                 "pose_vectors should be in morphological_features but keys are "
+                f"{self.morphological_features.keys()}"
             )
-            f"{self.morphological_features.keys()}"
-            assert np.any(
-                np.isnan(self.morphological_features["pose_vectors"])
-            ) or self.morphological_features["pose_vectors"].shape == (
-                3,
-                3,
+            assert isinstance(
+                self.morphological_features["pose_vectors"],
+                (SurfacePoseVectors, SurfaceNormal, OrientationMatrix),
             ), (
-                "pose should be undefined, or defined by three orthonormal unit "
-                "vectors but pose_vectors shape is "
-                f"{self.morphological_features['pose_vectors'].shape}"
+                "pose_vectors must be an instance of SurfacePoseVectors, "
+                "SurfaceNormal, or OrientationMatrix but type is "
+                f"{type(self.morphological_features['pose_vectors'])}"
             )
             assert "pose_fully_defined" in self.morphological_features
             assert (
                 isinstance(self.morphological_features["pose_fully_defined"], bool)
             ) or self.morphological_features["pose_fully_defined"] is None, (
                 "pose_fully_defined must be a boolean or None but type is "
+                f"{type(self.morphological_features['pose_fully_defined'])}"
             )
-            f"{type(self.morphological_features['pose_fully_defined'])}"
         if self.location is not None:
             assert self.location.shape == (3,), (
                 f"Location must be a 3D vector but shape is {self.location.shape}"
@@ -318,8 +402,8 @@ class Goal(Message):
         assert self.confidence >= 0 and self.confidence <= 1, (
             f"Confidence must be in [0,1] but is {self.confidence}"
         )
-        assert isinstance(self.use_state, bool), (
-            f"use_state must be a boolean but is {type(self.use_state)}"
+        assert isinstance(self.pass_message, bool), (
+            f"pass_message must be a boolean but is {type(self.pass_message)}"
         )
         assert isinstance(self.sender_id, str), (
             f"sender_id must be string but is {type(self.sender_id)}"
@@ -346,12 +430,119 @@ def encode_goal(goal: Goal) -> dict[str, Any]:
         "morphological_features": goal.morphological_features,
         "non_morphological_features": goal.non_morphological_features,
         "confidence": goal.confidence,
-        "use_state": goal.use_state,
+        "pass_message": goal.pass_message,
+        "process_features_in_lm": goal.process_features_in_lm,
         "sender_id": goal.sender_id,
         "sender_type": goal.sender_type,
-        "goal_tolerances": goal.goal_tolerances,
+        "location_tolerance": goal.location_tolerance,
         "info": goal.info,
     }
 
 
-BufferEncoder.register(Goal, encode_goal)
+def location_mean(
+    messages: Collection[HasOptionalLocation],
+) -> npt.NDArray[np.float64] | None:
+    """Compute the mean location across messages.
+
+    Args:
+        messages: collection of messages that might have locations.
+
+    Returns:
+        The mean of the messages' locations, or None if locations is empty.
+    """
+    locations = [m.location for m in messages if m.location is not None]
+    if not locations:
+        return None
+    return np.mean(locations, axis=0)
+
+
+@dataclass(frozen=True)
+class AttentionRegion:
+    """A sequence of locations, each carrying an attention weight.
+
+    Attributes:
+        locations: (N, 3) body-frame locations.
+        weights: (N,) attention weight associated with each location.
+    """
+
+    locations: npt.NDArray[np.floating]
+    weights: npt.NDArray[np.floating]
+
+    MIN_WEIGHT: ClassVar[float] = -1.0
+    MAX_WEIGHT: ClassVar[float] = 1.0
+
+    def __post_init__(self) -> None:
+        """Coerce the arrays and check they describe the same N locations.
+
+        Raises:
+            ValueError: If ``locations`` is not (N, 3) or ``weights`` is not
+                (N,) for the same N.
+        """
+        locations = np.asarray(self.locations)
+        if locations.ndim != 2 or locations.shape[1] != 3:
+            raise ValueError(
+                f"locations must be of shape (N, 3), got {locations.shape}."
+            )
+
+        weights = np.asarray(self.weights)
+        if weights.ndim != 1:
+            raise ValueError(f"weights must be of shape (N,), got {weights.shape}.")
+
+        if len(locations) != len(weights):
+            raise ValueError(
+                "locations and weights must describe the same number of points, "
+                f"got {len(locations)} locations and {len(weights)} weights."
+            )
+        # frozen: assign through the base class.
+        object.__setattr__(self, "locations", locations)
+        object.__setattr__(self, "weights", weights)
+
+    @classmethod
+    def empty(cls) -> AttentionRegion:
+        """Return a region consisting of zero locations and weights.
+
+        Returns:
+            The empty region.
+        """
+        return cls(np.empty((0, 3)), np.empty(0))
+
+    @classmethod
+    def uniform(
+        cls,
+        locations: npt.ArrayLike,
+        weight: float,
+    ) -> AttentionRegion:
+        """Return a region giving every location the same weight.
+
+        Args:
+            locations: (N, 3) body-frame locations.
+            weight: The attention weight shared by all locations.
+
+        Returns:
+            The region.
+        """
+        locations = np.asarray(locations, dtype=np.float64)
+        return cls(locations, np.full(len(locations), weight))
+
+    @classmethod
+    def concat(cls, regions: Iterable[AttentionRegion]) -> AttentionRegion:
+        """Join regions into one, keeping their order.
+
+        Args:
+            regions: Zero or more regions to join.
+
+        Returns:
+            One region holding every location of every input region, in order, with
+            their associated weights.
+        """
+        regions = list(regions)
+        if not regions:
+            return cls.empty()
+        return cls(
+            np.concatenate([region.locations for region in regions]),
+            np.concatenate([region.weights for region in regions]),
+        )
+
+    def __len__(self) -> int:
+        """Return the number of locations in the region."""
+        return len(self.locations)

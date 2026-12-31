@@ -30,6 +30,7 @@ from tbp.monty.frameworks.models.salience.strategies.vocus2.vocus2 import (
     Vocus2SalienceConfig,
     range_normalize,
 )
+from tbp.monty.result import Err
 from tests.unit.frameworks.models.salience.strategies.vocus2.pyramids_test import (
     MAX_DIM_SIZE,
     default_image_values,
@@ -247,7 +248,7 @@ class ColorChannelSalienceTest(unittest.TestCase):
         image: npt.NDArray[np.float32],
     ) -> None:
         operating_limits = Mock()
-        operating_limits.validate.return_value = ValueError
+        operating_limits.validate.return_value = Err("error")
         color = ColorChannelSalience(operating_limits=operating_limits)
         ctx = Mock(suppress_runtime_errors=False)
 
@@ -261,7 +262,7 @@ class ColorChannelSalienceTest(unittest.TestCase):
         image: npt.NDArray[np.float32],
     ) -> None:
         operating_limits = Mock()
-        operating_limits.validate.return_value = ValueError
+        operating_limits.validate.return_value = Err("error")
         color = ColorChannelSalience(operating_limits=operating_limits)
         ctx = Mock(suppress_runtime_errors=True)
 
@@ -360,7 +361,7 @@ class DepthSalienceTest(unittest.TestCase):
         image: npt.NDArray[np.float32],
     ) -> None:
         operating_limits = Mock()
-        operating_limits.validate.return_value = ValueError
+        operating_limits.validate.return_value = Err("error")
         depth = DepthSalience(operating_limits=operating_limits)
         ctx = Mock(suppress_runtime_errors=False)
 
@@ -374,7 +375,7 @@ class DepthSalienceTest(unittest.TestCase):
         image: npt.NDArray[np.float32],
     ) -> None:
         operating_limits = Mock()
-        operating_limits.validate.return_value = ValueError
+        operating_limits.validate.return_value = Err("error")
         depth = DepthSalience(operating_limits=operating_limits)
         ctx = Mock(suppress_runtime_errors=True)
 

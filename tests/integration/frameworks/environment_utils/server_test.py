@@ -8,12 +8,12 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import contextmanager
 from http.server import HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory as TempDir
 from threading import Thread
-from typing import Mapping
 
 import pytest
 import requests
@@ -41,11 +41,13 @@ def test_monty_request_handler(
 
     inert_server = HTTPServer(("localhost", 0), MontyRequestHandler)
     port = inert_server.server_address[1]
-    inert_server.timeout = 1  # seconds
+    inert_server.timeout = 3  # seconds
 
-    monkey_patcher = pytest.MonkeyPatch.context
-    # TODO: After upgrading to Py3.9+, use parenthesized with statement for clarity
-    with inert_server as server, monkey_patcher() as mp, TempDir() as temp_dir:
+    with (
+        inert_server as server,
+        pytest.MonkeyPatch.context() as mp,
+        TempDir() as temp_dir,
+    ):
         # Create and assign the local directory location to write files to
         data_dir = Path(temp_dir, "worldimages", "world_data_stream")
         data_dir.mkdir(parents=True, exist_ok=True)

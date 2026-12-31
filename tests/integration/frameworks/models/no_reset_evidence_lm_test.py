@@ -8,30 +8,22 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-import pytest
-
-from tbp.monty.hydra import instantiate_experiment
-from tests import HYDRA_ROOT
-
-pytest.importorskip(
-    "habitat_sim",
-    reason="Habitat Sim optional dependency not installed.",
-)
-
 import copy
 import shutil
 import tempfile
-from typing import Any
 
 import hydra
 import numpy as np
+import numpy.typing as npt
 
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
+from tbp.monty.hydra import instantiate_experiment
+from tests import HYDRA_ROOT
 from tests.unit.resources.unit_test_utils import BaseGraphTest
 
 
 class NoResetEvidenceLMTest(BaseGraphTest):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
 
         self.output_dir = tempfile.mkdtemp()
@@ -52,8 +44,14 @@ class NoResetEvidenceLMTest(BaseGraphTest):
                 ],
             )
 
+    def tearDown(self) -> None:
+        shutil.rmtree(self.output_dir)
+
     def assert_dicts_equal(
-        self, d1: dict[Any, np.ndarray], d2: dict[Any, np.ndarray], msg: str
+        self,
+        d1: dict[str, npt.NDArray[np.float64]],
+        d2: dict[str, npt.NDArray[np.float64]],
+        msg: str,
     ) -> None:
         """Asserts that two dictionaries containing NumPy arrays are equal.
 
@@ -69,13 +67,8 @@ class NoResetEvidenceLMTest(BaseGraphTest):
         for key, d1_val in d1.items():
             self.assertTrue(np.array_equal(d1_val, d2[key]), msg)
 
-    def test_no_reset_evidence_lm(self):
+    def test_no_reset_evidence_lm(self) -> None:
         """Checks that unsupervised LM does not reset the evidence between episodes.
-
-        This test uses the `self.unsupervised_evidence_config` which defines
-        `MontyForNoResetEvidenceGraphMatching` and `NoResetEvidenceGraphLM`
-        as the Monty Class and Monty LM Class, respectively. The expected behavior is
-        that the evidence values are not reset or changed between episodes.
 
         Note: We use the default `MontyForEvidenceGraphMatching` and `EvidenceGraphLM`
         to train a Monty Experiment, then transfer the pretrained graphs to an
@@ -92,16 +85,6 @@ class NoResetEvidenceLMTest(BaseGraphTest):
             pretrained_models = train_exp.model.learning_modules[0].state_dict()
             eval_exp.model.learning_modules[0].load_state_dict(pretrained_models)
 
-            # This test assumes that the Monty instance, and the learning modules
-            # in particular, remain stable throughout the test, which is the case
-            # when using the "reset" strategy. However, with the "recreation" strategy
-            # we get a new instance each time `pre_episode()` is called, so we use
-            # the internal `_snapshot_monty()` method to prepare a Memento for use
-            # in re-creating Monty.
-            # TODO: redesign experiments to use Memento snapshots to set Monty to
-            # the state needed for the test and avoid using the "reset" mechanism.
-            eval_exp._snapshot_monty()
-
             eval_exp.experiment_mode = ExperimentMode.EVAL
             eval_exp.model.set_experiment_mode(eval_exp.experiment_mode)
             eval_exp.pre_epoch()
@@ -114,8 +97,8 @@ class NoResetEvidenceLMTest(BaseGraphTest):
                 0,
                 "evidence dict should be empty before the first episode",
             )
-            episode_1_steps = eval_exp.run_episode_steps()
-            eval_exp.post_episode(episode_1_steps)
+            eval_exp.run_episode_steps()
+            eval_exp.post_episode()
             post_episode1_evidence = copy.deepcopy(
                 {graph_id: hyp.evidence for graph_id, hyp in lm._hypotheses.items()}
             )
@@ -133,14 +116,11 @@ class NoResetEvidenceLMTest(BaseGraphTest):
                 {graph_id: hyp.evidence for graph_id, hyp in lm._hypotheses.items()},
                 "evidence dict should not change between episodes",
             )
-            episode_2_steps = eval_exp.run_episode_steps()
-            eval_exp.post_episode(episode_2_steps)
+            eval_exp.run_episode_steps()
+            eval_exp.post_episode()
             self.assertGreater(
                 len(lm._hypotheses),
                 0,
                 "evidence dict should contain evidence values",
             )
             eval_exp.post_epoch()
-
-    def tearDown(self):
-        shutil.rmtree(self.output_dir)

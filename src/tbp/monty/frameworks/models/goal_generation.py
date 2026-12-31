@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from tbp.monty.cmp import Goal, Message
+from tbp.monty.cmp import Goal, HasOptionalLocation, Message
 from tbp.monty.context import RuntimeContext
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     GoalGenerator,
 )
 from tbp.monty.frameworks.utils.communication_utils import get_percept_from_channel
+from tbp.monty.geometry import SurfaceNormal
 
 if TYPE_CHECKING:
     from tbp.monty.frameworks.models.graph_matching import GraphLM
@@ -50,9 +51,9 @@ class GraphGoalGenerator(GoalGenerator):
     Generated Goals are received by either:
         i) other learning modules, which may model world objects (e.g., a mug) or
         internal systems (e.g., the agent's robotic limb)
-        ii) motor actuators, in which case they represent simpler, primitive Goals
-        for the actuator to achieve (e.g., the location and orientation of an
-        actuator-sensor pair)
+        ii) the motor system, in which case they represent simpler, primitive Goals
+        for the motor system to handle (e.g., a target location and surface normal on an
+        object to move to and observe)
 
     Alongside the high-level driving Goal, generated sub-Goals can also be
     conditioned on other information such as the LM's current most-likely hypothesis
@@ -61,28 +62,26 @@ class GraphGoalGenerator(GoalGenerator):
     Note that all Goals conform to the Cortical Messaging Protocol (CMP).
     """
 
-    def __init__(self, goal_tolerances=None, **_kwargs) -> None:
+    def __init__(self, location_tolerance: float | None = None) -> None:
         """Initialize the GSG.
 
         Note: the GSG is not fully initialized until the `parent_lm` is set by the owner
         of the GSG. This step is separated out to allow for dependency injection.
 
         Args:
-            goal_tolerances: The tolerances for each attribute of the Goal that can be
-                used by the GSG when determining whether a Goal is achieved. These are
-                not necessarily the same as an LM's tolerances used for matching, as
-                here we are evaluating whether a Goal is achieved.
+            location_tolerance: The tolerance for the location attribute of the Goal
+                that can be used by the GSG when determining whether a Goal is achieved.
+                This is not necessarily the same as an LM's tolerance used for matching,
+                as here we are evaluating whether a Goal is achieved.
             **kwargs: Additional keyword arguments. Unused.
         """
         # Do not access directly, use the property defined below.
         self._parent_lm: GraphLM | None = None
 
-        if goal_tolerances is None:
-            self.goal_tolerances = dict(
-                location=0.015,  # distance in meters
-            )
+        if location_tolerance is None:
+            self.location_tolerance = 0.015  # distance in meters
         else:
-            self.goal_tolerances = goal_tolerances
+            self.location_tolerance = location_tolerance
 
     # =============== Public Interface Functions ===============
 
@@ -134,28 +133,8 @@ class GraphGoalGenerator(GoalGenerator):
         > plan : set the default driving Goal to a meaningful, non-None value
         that is compatible with the current method for checking convergence of an
         LM, such that achieving the driving Goal can be used as a test for Monty
-        convergence. This might be something like the below.
+        convergence.
         """
-        # if goal is None:
-        #     # The current default Goal, which is to reduce uncertainty; this is
-        #     # defined by having a high-confidence in the Goal, and an arbitrary
-        #     # single object ID.
-        #     self.driving_goal = Goal(
-        #         location=None,
-        #         morphological_features=None,
-        #         non_morphological_features={
-        #             "object_id": "*",  # Match any object so long as it is described
-        #             # by a single ID
-        #             "location_rel_model": None
-        #         },
-        #         confidence=1.0,  # Should have high confidence
-        #         use_state=False,
-        #         sender_id=self.parent_lm.learning_module_id,
-        #         sender_type="GSG",
-        #         goal_tolerances=None,
-        #     )
-        # else:
-
         self.driving_goal = goal
 
     def output_goals(self) -> list[Goal]:
@@ -220,75 +199,31 @@ class GraphGoalGenerator(GoalGenerator):
         """
         return self._generate_none_goal()
 
-    def _check_messages_different(
+    def _check_messages_have_distinct_locations(
         self,
-        msg_a,
-        msg_b,
-        diff_tolerances,
+        msg_a: HasOptionalLocation | None,
+        msg_b: HasOptionalLocation | None,
+        location_tolerance: float,
     ) -> bool:
-        """Check whether two messages are different.
-
-        Messages need to be different only by one feature/dimension to be considered
-        different.
-
-        When checking whether the messages are different, a dictionary of tolerances
-        must be passed; in the GSG-class, this is typically the GSG's own default
-        goal-tolerances that are used, but specific tolerances can also be passed
-        along with a Goal itself (i.e. achieve this Goal within these tolerance bounds).
+        """Check whether two messages have locations apart from each other.
 
         Note:
             If a message is undefined (None), we define a difference as unmeaningful and
-            therefore return False. Similarly, for any feature of a message (or
-            dimension of a feature) that is undefined (None or NaN), we do not return
-            any difference along that dimension.
-
-        TODO M consider making this a utility function, as might be useful in e.g. the
-        LM itself as well. However, the significant presence of None/NaN values in
-        Goals may mean we want to take a different approach.
+            therefore return False.
 
         Returns:
-            Whether the states are different.
+            Whether the messages have locations that are apart by more than the
+            specified tolerance.
         """
         if msg_a is None or msg_b is None:
             return False
 
-        states_different = False
-        for tolerance_key, tolerance_val in diff_tolerances.items():
-            # TODO M implement feature comparisons for other Message features (e.g.
-            # confidence)
-            # TODO M consider using the LM's lm.tolerances for the default values of
-            # diff_tolerances
+        if msg_a.location is not None and msg_b.location is not None:
+            distance = np.linalg.norm(msg_a.location - msg_b.location)
+            if distance > location_tolerance:
+                return True
 
-            if (
-                tolerance_key == "location"
-                and msg_a.location is not None
-                and msg_b.location is not None
-            ):
-                distance = np.linalg.norm(msg_a.location - msg_b.location)
-
-            elif (
-                tolerance_key == "pose_vectors"
-                and msg_a.morphological_features is not None
-                and msg_b.morphological_features is not None
-            ):
-                raise NotImplementedError(
-                    "TODO M implement pose-vector comparisons that handle "
-                    "symmetry of objects"
-                )
-                # TODO M consider using an angular distance instead of Euclidean
-                # when we actually begin making use of this feature; try to ensure
-                # this handles symmetry conditions e.g. flipped principal curvature
-                # directions.
-                distance = self._euc_dist_ignoring_nan(
-                    msg_a.morphological_features["pose_vectors"],
-                    msg_b.morphological_features["pose_vectors"],
-                )
-
-            states_different = distance > tolerance_val
-            if states_different:
-                return states_different
-
-        return states_different
+        return False
 
     def _check_driving_goal_achieved(self) -> bool:
         """Check if parent LM's output percept is close enough to driving Goal.
@@ -298,13 +233,13 @@ class GraphGoalGenerator(GoalGenerator):
         Returns:
             Whether the parent LM's output percept is close enough to the driving Goal.
         """
-        if self.driving_goal.goal_tolerances is None:
+        if self.driving_goal.location_tolerance is None:
             # When not specified by the incoming driving Goal, use the GSG's own
-            # default matching tolerances
-            diff_tolerances = self.goal_tolerances
+            # default location tolerance
+            location_tolerance = self.location_tolerance
 
-        return self._check_messages_different(
-            self.parent_lm.get_output(), self.driving_goal, diff_tolerances
+        return self._check_messages_have_distinct_locations(
+            self.parent_lm.get_output(), self.driving_goal, location_tolerance
         )
 
     def _check_output_goal_achieved(self, observations) -> bool:
@@ -377,10 +312,10 @@ class GraphGoalGenerator(GoalGenerator):
         # case _check_states_different will return False, and we return goal_achieved as
         # False, as we cannot meaningfully evaluate whether this occurred
 
-        return self._check_messages_different(
+        return self._check_messages_have_distinct_locations(
             current_sensory_input,
             previous_sensory_input,
-            diff_tolerances=self.goal_tolerances,
+            location_tolerance=self.location_tolerance,
         )
 
     def _check_need_new_output_goal(
@@ -409,35 +344,6 @@ class GraphGoalGenerator(GoalGenerator):
         """
         return True
 
-    def _euc_dist_ignoring_nan(self, a, b):
-        """Euclidean distance between two arrays, ignoring NaN values.
-
-        Take the Euclidean distance between two arrays, but only measuring the
-        distance where both arrays have non-NaN values.
-
-        Args:
-            a: First array
-            b: Second array
-
-        Returns:
-            Euclidean distance between the two arrays, ignoring NaN values; if all
-            values are NaN, return 0
-
-        TODO M consider making a general utility function
-        """
-        assert a.shape == b.shape, "Arrays must be of the same shape"
-
-        mask = ~np.isnan(a) & ~np.isnan(b)
-
-        # If the mask is empty, return 0 (i.e. there is no meaningful distance
-        # between the two vectors)
-        if len(mask) == 0:
-            return 0
-
-        return np.linalg.norm(a[mask] - b[mask])
-
-    # ------------------ Getters, Setters & Logging ---------------------
-
     def _set_output_goal(self, new_goal):
         """Set the output Goal of the GSG."""
         self.output_goal = new_goal
@@ -454,7 +360,7 @@ class GraphGoalGenerator(GoalGenerator):
             # Subtract 1 as the Goal was actually set (and potentially achieved)
             # on the previous step, we are simply first checking it now
 
-            match_step = self.parent_lm.buffer.get_num_matching_steps() - 1
+            match_step = self.parent_lm.buffer.get_num_processed_steps() - 1
             self.output_goal.info["achieved"] = output_goal_achieved
             self.output_goal.info["matching_step_when_output_goal_set"] = match_step
             self.parent_lm.buffer.update_stats(
@@ -485,19 +391,18 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
 
     def __init__(
         self,
-        goal_tolerances=None,
-        elapsed_steps_factor=10,
-        min_post_goal_success_steps=np.inf,
-        x_percent_scale_factor=0.75,
-        desired_object_distance=0.03,
-        wait_growth_multiplier=2,
-        **kwargs,
+        location_tolerance: float | None = None,
+        elapsed_steps_factor: int = 10,
+        min_post_goal_success_steps: float = np.inf,
+        x_percent_scale_factor: float = 0.75,
+        wait_growth_multiplier: int = 2,
     ) -> None:
         """Initialize the Evidence GSG.
 
         Args:
-            parent_lm: ?
-            goal_tolerances: ?
+            location_tolerance: Tolerance for considering two locations as distinct; if
+                the distance between two locations is less than this value, they are
+                considered the same.
             elapsed_steps_factor: Factor that considers the number of elapsed
                 steps as a possible condition for initiating a hypothesis-testing Goal;
                 should be set to an integer reflecting a number of steps. In general,
@@ -526,23 +431,14 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
                 single object, but not a pose. If it is <1.0, then we will start testing
                 pose of the MLH object even before we are entirely certain about its ID.
                 Defaults to 0.75.
-            desired_object_distance: The desired distance between the agent and the
-                object, which is used to determine whether the agent is close enough to
-                the object to consider it "achieved". Note this need not be the same as
-                the one specified for the motor-system (e.g. the surface-policy), as we
-                may want to aim for an initially farther distance, while the
-                surface-policy may want to stay quite close to the object. Defaults to
-                0.03.
             wait_growth_multiplier: Multiplier used to increase the `wait_factor`, which
                 in turn controls how long to wait before the next jump attempt.
-            **kwargs: Additional keyword arguments.
         """
-        super().__init__(goal_tolerances, **kwargs)
+        super().__init__(location_tolerance)
 
         self.elapsed_steps_factor = elapsed_steps_factor
         self.min_post_goal_success_steps = min_post_goal_success_steps
         self.x_percent_scale_factor = x_percent_scale_factor
-        self.desired_object_distance = desired_object_distance
         self.wait_growth_multiplier = wait_growth_multiplier
 
     # ======================= Public ==========================
@@ -720,7 +616,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
         return target_loc_id
 
     def _get_target_loc_info(self, target_loc_id):
-        """Given a target location ID, get the target location and pose vectors.
+        """Given a target location ID, get the target location and surface normal.
 
         Note:
             Currently assumes we are computing with the MLH graph.
@@ -729,16 +625,15 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
             A dictionary containing the hypothesis to test, the target location and
             surface normal of the target point on the object.
         """
-        mlh = self.parent_lm.get_current_mlh()
+        mlh = self.parent_lm._get_current_mlh()
         mlh_id = mlh["graph_id"]
 
         target_object = self.parent_lm.get_graph(mlh_id)
         sensor_channel_name = self.parent_lm.buffer.get_first_sensory_input_channel()
         target_graph = target_object[sensor_channel_name]
         target_loc = target_graph.pos[target_loc_id]
-        surface_normal_mapping = target_graph.feature_mapping["pose_vectors"]
-        target_surface_normal = target_graph.x[
-            target_loc_id, surface_normal_mapping[0] : surface_normal_mapping[0] + 3
+        target_surface_normal = target_graph.get_values_for_feature("pose_vectors")[
+            target_loc_id, :3
         ]
 
         return {
@@ -753,15 +648,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
         """Specify a Goal for the motor-actuator.
 
         Based on a target location (in object-centric coordinates) and the associated
-        surface normal of that location, specify a Goal for the motor-actuator,
-        such that any sensors associated with the motor-actuator should be pointed down
-        at and observing the target location (i.e. parallel to the surface normal).
-
-        For the movement to have a high probability of arriving at the desired location,
-        the current hypothesis of the object ID and pose used to inform the movement
-        should be correct, although subsequent observations may still provide useful
-        information to the agent, i.e. even if we are wrong about the object ID and
-        pose.
+        surface normal of that location, specify a Goal.
 
         Args:
             observations: The current observations, which should include the sensory
@@ -775,8 +662,6 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
         Returns:
             A Goal for the motor-actuator.
         """
-        # Determine the displacement, and therefore the environmental target location,
-        # that we will use
         sensor_channel_name = self.parent_lm.buffer.get_first_sensory_input_channel()
         sensory_input = get_percept_from_channel(
             percepts=observations, channel_name=sensor_channel_name
@@ -785,64 +670,39 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
             target_info["target_loc"] - target_info["hypothesis_to_test"]["location"]
         )
 
-        object_rot = target_info["hypothesis_to_test"]["rotation"].inv()  # MLH rotation
-        # is stored as the rotation needed to convert a displacement to the object pose,
-        # so the *object pose* is given by its inverse
+        object_rot = target_info["hypothesis_to_test"]["rotation"].inv()
 
-        # Rotate the displacement; note we're converting from an *internal* object frame
-        # of reference, to the global frame of reference; thus, we rotate not by the
-        # inverse, but by the actual object orientation.
-        rotated_disp = object_rot.apply(displacement)
+        target_location_global_frame = sensory_input.location + object_rot.apply(
+            displacement
+        )
 
-        # The target location on the object's surface in global/body-centric coordinates
-        proposed_surface_loc = sensory_input.location + rotated_disp
-
-        # Rotate the learned surface normal (which was committed to memory assuming a
-        # default 0,0,0 orientation of the object)
-        target_surface_normal_rotated = object_rot.apply(
+        target_surface_normal_global_frame = object_rot.apply(
             target_info["target_surface_normal"]
         )
-
-        # Scale the surface normal by the desired distance x1.5 (i.e. so that we start
-        # a bit further away from the object; we will separately move forward if we
-        # are indeed facing it)
-        surface_displacement = (
-            target_surface_normal_rotated * self.desired_object_distance * 1.5
-        )
-
-        target_loc = proposed_surface_loc + surface_displacement
 
         # Extra metadata for logging. 'achieved' and
         # 'matching_step_when_output_goal_set' should be updated at the next step.
         # We initialize them as `None` to indicate that no valid values have been set.
         info = {
-            "proposed_surface_loc": proposed_surface_loc,
             "hypothesis_to_test": target_info["hypothesis_to_test"],
             "achieved": None,
             "matching_step_when_output_goal_set": None,
         }
 
         return Goal(
-            location=np.array(target_loc),
+            location=np.array(target_location_global_frame),
             morphological_features={
-                # Note the hypothesis-testing policy does not specify the roll of the
-                # agent, because this is not relevant to the task
-                "pose_vectors": np.array(
-                    [
-                        (-1) * target_surface_normal_rotated,
-                        [np.nan, np.nan, np.nan],
-                        [np.nan, np.nan, np.nan],
-                    ]
-                ),
+                "pose_vectors": SurfaceNormal(target_surface_normal_global_frame),
                 "pose_fully_defined": None,
                 "on_object": 1,
             },
             non_morphological_features=None,
             confidence=goal_confidence,
-            use_state=True,
+            pass_message=True,
             sender_id=self.parent_lm.learning_module_id,
             sender_type="GSG",
-            goal_tolerances=None,
+            process_features_in_lm=True,
+            location_tolerance=None,
             info=info,
         )
 
@@ -924,7 +784,7 @@ class EvidenceGoalGenerator(GraphGoalGenerator):
             return True
 
         # Used to check if pose for top MLH has changed
-        top_mlh = self.parent_lm.get_current_mlh()
+        top_mlh = self.parent_lm._get_current_mlh()
 
         # If the MLH evidence is significantly above the second MLH (where "significant"
         # is determined by x_percent_scale_factor below), then focus on discriminating

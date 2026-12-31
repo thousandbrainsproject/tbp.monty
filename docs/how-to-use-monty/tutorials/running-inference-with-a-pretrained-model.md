@@ -23,7 +23,7 @@ experiment:
   config:
     # ...
     # Specify the path where we saved the pretrained model
-    model_name_or_path: ${path.expanduser:"~/tbp/results/monty/projects/surf_agent_1lm_2obj_train/pretrained"}
+    model_name_or_path: ${path.expanduser:"~/tbp/results/monty/projects/surf_agent_2obj_train/pretrained"}
     # ...
     logging:
       # Specify directory where an output directory will be created.
@@ -45,7 +45,7 @@ defaults:
 experiment:
   # ...
   # We will evaluate each of the 3 test rotations
-  n_train_epochs: 3
+  n_eval_epochs: 3
   # ...
 ```
 
@@ -55,7 +55,6 @@ We can see the details at `src/tbp/monty/conf/env_interface/tutorial_eval_2obj_p
 
 do_eval: true
 eval_env_interface_args:
-  parent_to_child_mapping: null
   # Specify objects to test.
   object_names:
   - mug
@@ -115,9 +114,10 @@ sensor_module_0:
       pose_fully_defined: 0.01 # flip bool in 1% of cases
     location: 0.002 # add gaussian noise with 0.002 std (0.2cm)
 sensor_module_1:
-  _target_: tbp.monty.frameworks.models.sensor_modules.Probe
+  _target_: tbp.monty.experiment.sensor_module.ExperimentSensorModule
   sensor_module_id: view_finder
-  save_raw_obs: false
+  sensor_id: view_finder
+  transforms: []
 ```
 
 There are two main differences between this config and the pretraining sensor module config. First, we are adding some noise to the sensor patch, so we define noise parameters and add them to `sensor_module_0`'s dictionary. Second, we're using `delta_threshold` parameters to only send an observation to the learning module if the features have changed significantly. Note that `CameraSM` can be used as either a surface or distant agent, for which `is_surface_sm` should be appropriately set.
@@ -144,7 +144,7 @@ learning_module_0:
     patch:
       # Weighting saturation and value less since these might change under different
       # lighting conditions.
-      hsv: ${np.array:[1, 0.5, 0.5]}
+      hsv: ${np.array:[2, 0.5, 0.5]}
   # Most likely hypothesis needs to have 20% more evidence than the others to
   # be considered certain enough to trigger a terminal condition (match).
   x_percent_threshold: 20
@@ -155,8 +155,7 @@ learning_module_0:
   gsg:
     _target_: tbp.monty.frameworks.models.goal_generation.EvidenceGoalGenerator
     # Tolerance(s) when determining goal success
-    goal_tolerances:
-      location: 0.015 # distance in meters
+    location_tolerance: 0.015 # distance in meters
     # Number of necessary steps for a hypothesis-testing action to be considered
     min_post_goal_success_steps: 5
   hypotheses_updater_args:
@@ -172,31 +171,27 @@ We then integrate these sensor and learning module configs into the overall expe
 # @package _global_
 
 defaults:
-  - /monty: evidencegraph_exp1000_emin_t3_tot2500
-  - /monty/motor_system_config: surface_curvature_informed_goal1
+  - /monty: evidencegraph
+  - /monty/motor_system: surface_curvature_informed_goal1
   - /monty/learning_module: evidence_tutorial_surf_agent_2obj
   - /monty/sensor_module: camera_tutorial_surf_agent_2obj
   - /monty/connectivity: 1lm_1sm
-  - /environment: habitat_ycb_surf_agent
+  - /environment: mujoco_ycb_surf_agent
   - /env_interface: tutorial_eval_2obj_predefined_r3
-  - /env_interface/transform: missing_depthto3d_sensor2_semantic0_clip
+  - /env_interface/transform: depthto3d_sensor2_semantic0_clip
+  - /termination: any1_objectrecognition_t1000_e500_tot5000
   - /logging: basic_info_monty_runs
+  - /telemetry: info
 
 experiment:
   _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
   config:
     show_sensor_output: true
-    max_train_steps: 1000
-    max_eval_steps: 500
-    max_total_steps: 5000
     # We will evaluate each of the 3 test rotations
     n_train_epochs: 3
     # Specify the path where we saved the pretrained model
-    model_name_or_path: ${path.expanduser:"~/tbp/results/monty/projects/surf_agent_1lm_2obj_train/pretrained"}
+    model_name_or_path: ${path.expanduser:"~/tbp/results/monty/projects/surf_agent_2obj_train/pretrained"}
     n_eval_epochs: 3
-    match_criterion:
-      _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-      count: 1
     seed: 42
     supervised_lm_ids: []
     python_log_level: DEBUG
@@ -205,8 +200,6 @@ experiment:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}
       # Specify a name for the evaluation run
       run_name: surf_agent_2obj_eval
-      wandb_group: gm_eval_runs
-
 ```
 
 Note that we have changed the Monty experiment class and the logging config. We also opted for a policy whereby learning-modules generate actions to test hypotheses by producing "goals" for the low-level motor system.
@@ -216,7 +209,7 @@ Note that we have changed the Monty experiment class and the logging config. We 
 To run the experiment, call the `run.py` script with an experiment name as the `experiment` argument.
 
 ```shell
-python run.py experiment=tutorial/surf_agent_2obj_eval
+uv run python run.py experiment=tutorial/surf_agent_2obj_eval
 ```
 
 Once the run is complete, you can inspect the inference logs located in `~/tbp/results/monty/projects/surf_agent_2obj_eval`. Since `EvalLoggingConfig` includes a CSV-logger, you should be able to open `eval_stats.csv` and find 6 rows (one for each episode) detailing whether the object was correctly identified, the number of steps required in an episode, etc.

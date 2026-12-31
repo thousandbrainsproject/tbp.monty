@@ -10,18 +10,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
-import threading
 import time
+from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 from scipy.spatial import KDTree
 
-from tbp.monty.cmp import Message
+from tbp.monty.cmp import AttentionRegion, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
-from tbp.monty.frameworks.experiments.mode import ExperimentMode
+from tbp.monty.frameworks.models.abstract_monty_classes import LearningModuleMessages
 from tbp.monty.frameworks.models.evidence_matching.graph_memory import (
     EvidenceGraphMemory,
 )
@@ -39,7 +41,7 @@ from tbp.monty.frameworks.utils.graph_matching_utils import (
     add_pose_features_to_tolerances,
     get_scaled_evidences,
 )
-from tbp.monty.geometry import Rotation
+from tbp.monty.geometry import OrientationMatrix, Rotation
 
 __all__ = ["EvidenceGraphLM", "InvalidEvidenceThresholdConfig"]
 
@@ -191,12 +193,6 @@ class EvidenceGraphLM(GraphLM):
             to classify an object as symmetric and go into terminal condition.
 
     Model Attributes:
-        graph_delta_thresholds: Thresholds used to compare nodes in the graphs being
-            learned, and thereby whether to include a new point or not. By default,
-            we only consider the distance between points, using a threshold
-            of 0.001 (determined in remove_close_points). Can also specify
-            thresholds based on e.g. surface normal angle difference, or principal
-            curvature magnitude difference.
         max_graph_size: Maximum size of a graph in meters. Any observations that fall
             out of this range will be discarded/used for building a new model. This
             constrains the size of models that an LM can learn and enforces learning
@@ -234,36 +230,31 @@ class EvidenceGraphLM(GraphLM):
 
     def __init__(
         self,
-        max_match_distance,
-        tolerances: dict,
-        feature_weights: dict,
-        feature_evidence_increment=1,
+        max_match_distance: float,
+        tolerances: dict[str, dict[str, Any]],
+        feature_weights: dict[str, npt.NDArray[np.float64]],
+        feature_evidence_increment: int = 1,
         evidence_threshold_config: float | str = "all",
-        vote_evidence_threshold=0.8,
-        past_weight=1,
-        present_weight=1,
-        vote_weight=1,
-        object_evidence_threshold=1,
-        x_percent_threshold=10,
-        path_similarity_threshold=0.1,
-        pose_similarity_threshold=0.35,
-        required_symmetry_evidence=5,
-        graph_delta_thresholds=None,
-        max_graph_size=0.3,  # 30cm
-        max_nodes_per_graph=2000,
-        num_model_voxels_per_dim=50,  # -> voxel size = 6mm3 (0.006)
-        use_multithreading=True,
+        vote_evidence_threshold: float = 0.8,
+        past_weight: float = 1,
+        present_weight: float = 1,
+        vote_weight: float = 1,
+        object_evidence_threshold: int = 1,
+        x_percent_threshold: int = 10,
+        path_similarity_threshold: float = 0.1,
+        pose_similarity_threshold: float = 0.35,
+        required_symmetry_evidence: int = 5,
+        max_graph_size: float = 0.3,  # 30cm
+        max_nodes_per_graph: int = 2000,
+        num_model_voxels_per_dim: int = 50,  # -> voxel size = 6mm3 (0.006)
+        use_multithreading: bool = True,
         gsg: EvidenceGoalGenerator | None = None,
         hypotheses_updater_class: type[HypothesesUpdater] = DefaultHypothesesUpdater,
-        hypotheses_updater_args: dict | None = None,
-        *args,
-        **kwargs,
+        hypotheses_updater_args: dict[str, Any] | None = None,
     ) -> None:
-        kwargs["initialize_base_modules"] = False
-        super().__init__(*args, **kwargs)
+        super().__init__(initialize_base_modules=False)
         # --- LM components ---
         self.graph_memory = EvidenceGraphMemory(
-            graph_delta_thresholds=graph_delta_thresholds,
             max_nodes_per_graph=max_nodes_per_graph,
             max_graph_size=max_graph_size,
             num_model_voxels_per_dim=num_model_voxels_per_dim,
@@ -333,7 +324,8 @@ class EvidenceGraphLM(GraphLM):
 
         self.current_mlh = {
             "graph_id": "no_observations_yet",
-            "location": [0, 0, 0],
+            "mlh_id": None,
+            "location": np.zeros(3, dtype=np.float64),
             "rotation": Rotation.from_euler("xyz", [0, 0, 0]),
             "scale": 1,
             "evidence": 0,
@@ -354,6 +346,52 @@ class EvidenceGraphLM(GraphLM):
         super().reset_stm()
         self._init_EvidenceGraphLM()
 
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        if self.buffer.last_location is None:
+            return
+
+        current_location = location_mean(messages)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
+        displacement = current_location - self.buffer.last_location
+        for graph_id, hypotheses in self._hypotheses.items():
+            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
+                hypotheses, displacement, graph_id
+            )
+        self.buffer.last_location = current_location.copy()
+
+    def send(
+        self,
+        ctx: RuntimeContext,  # noqa: ARG002
+    ) -> LearningModuleMessages:
+        contexts: dict[str, Message] = {}
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        votes = self.send_out_vote()
+
+        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+            goals = self.gsg.output_goals()
+        else:
+            goals = []
+
+        if goals:
+            region = AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+        else:
+            region = AttentionRegion.empty()
+
+        # TODO: Fix voting, current there is no common voting message format
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
+
     def receive_votes(self, vote_data):
         """Get evidence count votes and use to update own evidence counts.
 
@@ -369,31 +407,12 @@ class EvidenceGraphLM(GraphLM):
         if (vote_data is not None) and (
             self.buffer.get_num_observations_on_object() > 0
         ):
-            thread_list = []
-            for graph_id in self.get_all_known_object_ids():
-                if graph_id in vote_data:
-                    if self.use_multithreading:
-                        t = threading.Thread(
-                            target=self._update_evidence_with_vote,
-                            args=(
-                                vote_data[graph_id],
-                                graph_id,
-                            ),
-                        )
-                        thread_list.append(t)
-                    else:  # This can be useful for debugging.
-                        self._update_evidence_with_vote(
-                            vote_data[graph_id],
-                            graph_id,
-                        )
-            if self.use_multithreading:
-                for thread in thread_list:
-                    # start executing _update_evidence in each thread.
-                    thread.start()
-                for thread in thread_list:
-                    # call this to prevent main thread from continuing in code
-                    # before all evidences are updated.
-                    thread.join()
+            self._for_each_object(
+                lambda graph_id: self._update_evidence_with_vote(
+                    vote_data[graph_id], graph_id
+                ),
+                [g for g in self.get_all_known_object_ids() if g in vote_data],
+            )
             logger.debug("Updating possible matches after vote")
             self.possible_matches = self._threshold_possible_matches()
             self.current_mlh = self._calculate_most_likely_hypothesis()
@@ -455,14 +474,15 @@ class EvidenceGraphLM(GraphLM):
                         vote = Message(
                             location=graph_hyps.locations[hyp_id],  # location rel. body
                             morphological_features={
-                                # Pose vectors are columns of the rotation matrix
-                                "pose_vectors": graph_hyps.poses[hyp_id].T,
+                                "pose_vectors": OrientationMatrix(
+                                    graph_hyps.poses[hyp_id]
+                                ),
                                 "pose_fully_defined": True,
                             },
-                            # No feature when voting.
                             non_morphological_features=None,
                             confidence=evidences[graph_id][hyp_id],
-                            use_state=True,
+                            pass_message=True,
+                            process_features_in_lm=True,
                             sender_id=self.learning_module_id,
                             sender_type="LM",
                         )
@@ -474,25 +494,25 @@ class EvidenceGraphLM(GraphLM):
             }
         return vote
 
-    def get_output(self) -> Message | None:
+    def get_output(self) -> Message:
         """Return the most likely hypothesis in same format as LM input.
 
         The input to an LM at the moment is a dict of features at a location. The
         output therefore has the same format to keep the messaging protocol
         consistent and make it easy to stack multiple LMs on top of each other.
 
-        If the LM has not reached a "match" terminal state, use_state == False.
+        pass_message is False unless the LM has reached a "match" terminal state,
+        its sensor is on the object, and the most likely hypothesis lies within
+        max_match_distance of the recognized object's stored points, i.e. it is
+        still supported by the model.
         """
-        mlh = self.get_current_mlh()
+        mlh = self._get_current_mlh()
         pose_features = self._object_pose_to_features(mlh["rotation"].inv())
         object_id_features = self._object_id_to_features(mlh["graph_id"])
-        # Pass object ID to next LM if:
-        #       1) The last input it received was on_object (+getting SM input
-        #           check will make sure that we are also currently on object)
-        #           NOTE: May want to relax this check but still need a motor input
-        #       2) It has reached a "match" terminal state
-        use_state = bool(
-            self.buffer.get_currently_on_object() and self.terminal_state == "match"
+        pass_message = bool(
+            self.buffer.get_currently_on_object()
+            and self.terminal_state == "match"
+            and self._mlh_on_model(mlh)
         )
         # TODO H: is this a good way to scale evidence to [0, 1]?
         confidence = (
@@ -500,27 +520,14 @@ class EvidenceGraphLM(GraphLM):
             if len(self.buffer) == 0
             else np.clip(mlh["evidence"] / len(self.buffer), 0, 1)
         )
-        # TODO H1: update this to send detected object location
-        # Use something like this + incorporate mlh location. -> while on same object,
-        # this should not change, even when moving over the object. Would also have to
-        # update mlh during exploration (just add displacements).
-        # Discuss this first before implementing. This would make higher level models
-        # much simpler but also require some arbitrary object center and give less
-        # resolution of where on a compositional object we are (in this lm). Would
-        # also require update in terminal condition re. path_similarity_th.
-        # object_loc_rel_body = (
-        #     self.buffer.get_current_location(input_channel="first") - mlh["location"]
-        # )
+
         return Message(
             # Same as input location from patch (rel body)
-            # NOTE: Just for common format at the moment, movement information will be
-            # taken from the sensor. For higher level LMs, we may want to transmit the
-            # motor efference copy here.
+            # NOTE: The receiving LM extracts the location information directly from
+            # the SM, so we set the location to `None` here.
             # TODO: get motor efference copy here. Need to refactor motor command
             # selection for this.
-            # location rel. body -> same as sensor input to higher LM (assuming they are
-            # colocated) so it is not used.
-            location=self.buffer.get_current_location(input_channel="first"),
+            location=None,
             morphological_features={
                 "pose_vectors": pose_features,
                 "pose_fully_defined": not self._enough_symmetry_evidence_accumulated(),
@@ -535,50 +542,13 @@ class EvidenceGraphLM(GraphLM):
                 # of top-down connections).
             },
             confidence=confidence,
-            use_state=use_state,
+            pass_message=pass_message,
+            process_features_in_lm=True,
             sender_id=self.learning_module_id,
             sender_type="LM",
         )
 
     # ------------------ Getters & Setters ---------------------
-    def set_detected_object(self, terminal_state):
-        """Set the current graph ID.
-
-        If we didn't recognize the object this will be new_object{n} where n is
-        len(graph_memory) + 1. Otherwise it is the id of the graph that we recognized.
-        If we timed out it is None and we will not update the graph memory.
-        """
-        self.terminal_state = terminal_state
-        logger.debug(f"terminal state: {terminal_state}")
-        if terminal_state is None:  # at beginning of episode
-            graph_id = None
-        elif (terminal_state == "no_match") or len(self.get_possible_matches()) == 0:
-            if terminal_state in {"time_out", "pose_time_out"}:
-                # If we have multiple LMs some of them might reach time out but with
-                # no possible matches. In this case we don't want to add a new graph
-                # to their memory.
-                graph_id = None
-            else:
-                graph_id = "new_object" + str(len(self.graph_memory))
-
-        elif terminal_state == "match":
-            graph_id = self.get_possible_matches()[0]
-        # If we are evaluating and reach a time out, we set the object to the
-        # most likely hypothesis (if evidence for it is above object_evidence_threshold)
-        elif self.mode is ExperimentMode.EVAL and terminal_state in {
-            "time_out",
-            "pose_time_out",
-        }:
-            mlh = self.get_current_mlh()
-            if "evidence" in mlh and (mlh["evidence"] > self.object_evidence_threshold):
-                # Use most likely hypothesis
-                graph_id = mlh["graph_id"]
-            else:
-                graph_id = None
-        else:
-            graph_id = None
-        self.detected_object = graph_id
-
     def get_unique_pose_if_available(self, object_id):
         """Get the most likely pose of an object if narrowed down.
 
@@ -590,7 +560,7 @@ class EvidenceGraphLM(GraphLM):
         possible_object_hypotheses_ids = self.get_possible_hypothesis_ids(object_id)
         # Only try to determine object pose if the evidence for it is high enough.
         if len(possible_object_hypotheses_ids) > 0:
-            mlh = self.get_current_mlh()
+            mlh = self._get_current_mlh()
 
             # Check if all possible poses are similar
             pose_is_unique = self._check_for_unique_poses(
@@ -625,9 +595,7 @@ class EvidenceGraphLM(GraphLM):
                 lm_episode_stats = {
                     "detected_path": mlh["location"],
                     "detected_location_on_model": mlh["location"],
-                    "detected_location_rel_body": self.buffer.get_current_location(
-                        input_channel="first"
-                    ),
+                    "detected_location_rel_body": self.buffer.last_location,
                     "detected_rotation": r_euler,
                     "detected_rotation_quat": r_inv.as_quat(),
                     "detected_scale": 1,  # TODO: scale doesn't work yet
@@ -650,13 +618,44 @@ class EvidenceGraphLM(GraphLM):
         self._hypotheses[object_id].possible[:] = False
         return None
 
-    def get_current_mlh(self):
+    def _for_each_object(
+        self, update: Callable[[str], None], graph_ids: Sequence[str]
+    ) -> None:
+        """Apply the update function to each object in the given graph IDs.
+
+        Multithreading is used if enabled.
+
+        Args:
+            update: A callable that takes a graph ID and performs an update.
+            graph_ids: A sequence of graph IDs to update.
+        """
+        if not self.use_multithreading or not graph_ids:
+            for graph_id in graph_ids:
+                update(graph_id)
+            return
+
+        with ThreadPoolExecutor(max_workers=len(graph_ids)) as executor:
+            # Consuming the the iterator from map re-raises any errors.
+            list(executor.map(update, graph_ids))
+
+    def _get_current_mlh(self):
         """Return the current most likely hypothesis of the learning module.
 
+        The MLH location is refreshed from the current hypothesis space so that it
+        reflects any displacement applied since the MLH was last computed (e.g. on
+        location-only steps). The MLH identity is invariant under displacement, so
+        its stored index still points at the same hypothesis. `mlh_id` is None until
+        an MLH has been computed from a hypothesis space, in which case there is no
+        location to update from.
+
         Returns:
-            dict with keys: graph_id, location, rotation, scale, evidence
+            dict with keys: graph_id, mlh_id, location, rotation, scale, evidence
         """
-        return self.current_mlh
+        mlh = self.current_mlh
+        graph_id = mlh["graph_id"]
+        if mlh["mlh_id"] is not None and graph_id in self._hypotheses:
+            mlh["location"] = self._hypotheses[graph_id].locations[mlh["mlh_id"]]
+        return mlh
 
     def get_mlh_for_object(self, object_id):
         """Get mlh for a specific object ID.
@@ -796,7 +795,7 @@ class EvidenceGraphLM(GraphLM):
         """
         stats = {
             "possible_matches": self.get_possible_matches(),
-            "current_mlh": self.get_current_mlh(),
+            "current_mlh": self._get_current_mlh(),
         }
         self._append_mlh_prediction_error_to_stats()
         if self.has_detailed_logger:
@@ -807,31 +806,13 @@ class EvidenceGraphLM(GraphLM):
         self,
         ctx: RuntimeContext,  # noqa: ARG002
         query,
-    ):
+    ) -> None:
         """Update evidence for each hypothesis instead of removing them."""
         with self.hypotheses_updater:
-            thread_list = []
-            for graph_id in self.get_all_known_object_ids():
-                if self.use_multithreading:
-                    # assign separate thread on same CPU to each objects update.
-                    # Since the updates of different objects are independent of
-                    # each other we can do this.
-                    t = threading.Thread(
-                        target=self._update_evidence,
-                        args=(query[0], query[1], graph_id),
-                    )
-                    thread_list.append(t)
-                else:  # This can be useful for debugging.
-                    self._update_evidence(query[0], query[1], graph_id)
-            if self.use_multithreading:
-                # TODO: deal with keyboard interrupt
-                for thread in thread_list:
-                    # start executing _update_evidence in each thread.
-                    thread.start()
-                for thread in thread_list:
-                    # call this to prevent main thread from continuing in code
-                    # before all evidences are updated.
-                    thread.join()
+            self._for_each_object(
+                lambda graph_id: self._update_evidence(query[0], query[1], graph_id),
+                self.get_all_known_object_ids(),
+            )
             # NOTE: would not need to do this if we are still voting
             # Call this update in the step method?
             self.possible_matches = self._threshold_possible_matches()
@@ -871,11 +852,13 @@ class EvidenceGraphLM(GraphLM):
             evidence_all_channels=self._hypotheses[graph_id].evidence,
         )
 
+        displaced_hypotheses = self.hypotheses_updater.displace_hypotheses(
+            self._hypotheses[graph_id], displacement, graph_id
+        )
         hypotheses_update, hypotheses_update_telemetry = (
-            self.hypotheses_updater.update_hypotheses(
-                hypotheses=self._hypotheses[graph_id],
+            self.hypotheses_updater.update_evidence(
+                hypotheses=displaced_hypotheses,
                 features=features,
-                displacement=displacement,
                 graph_id=graph_id,
                 evidence_update_threshold=update_threshold,
             )
@@ -1073,42 +1056,63 @@ class EvidenceGraphLM(GraphLM):
         """
         return self.symmetry_evidence >= self.required_symmetry_evidence
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
-
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Check if we have reached a terminal condition for this episode."""
         if len(self.get_possible_matches()) != 1:
             # Clears the possible hypotheses by setting all hypotheses values to False.
             for hyp in self._hypotheses.values():
                 hyp.possible[:] = False
-        return super().update_terminal_condition()
+        super().update_terminal_condition()
 
-    def _object_pose_to_features(self, pose):
-        """Turn object rotation into pose feature like vectors.
+    def _object_pose_to_features(self, pose: Rotation | None) -> OrientationMatrix:
+        """Turn object orientation in Rotation into an OrientationMatrix.
 
-        pose is a rotation matrix. We multiply rf spanning unit vectors with rotation.
+        Args:
+            pose: The object's orientation as a Rotation.
 
         Returns:
-            The pose features.
+            The pose as an OrientationMatrix.
         """
         if pose is None:
-            return np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
+            return OrientationMatrix(np.identity(3))
 
-        # Equivalent to applying the pose rotation to the rf spanning unit vectors
-        # -> pose.as_matrix().dot(pose_vectors.T).T
-        return pose.as_matrix().T
+        return OrientationMatrix(pose.as_matrix().T)
 
-    def _object_id_to_features(self, object_id):
-        """Turn object ID into features that express object similarity.
+    def _mlh_on_model(self, mlh: dict[str, Any]) -> bool:
+        """Whether the MLH location lies near the stored points of its object.
+
+        Args:
+            mlh: The most likely hypothesis, with ``graph_id`` and ``location``
+                in the object's reference frame.
 
         Returns:
-            The object ID features.
+            Whether the MLH's location lies near the stored points of its object.
+            In the case of unknown objects (i.e., the MLH's graph_id is not in
+            memory) or when the MLH has no location, False is returned.
+        """
+        graph_id: str
+        location: npt.NDArray[np.float64] | None
+        graph_id, location = mlh["graph_id"], mlh["location"]
+        if location is None or graph_id not in self.get_all_known_object_ids():
+            return False
+        query = location.reshape(1, 3)
+        distances = [
+            self.graph_memory.get_graph(graph_id, channel).find_nearest_neighbors(
+                query, num_neighbors=1, return_distance=True
+            )[0]
+            for channel in self.get_input_channels_in_graph(graph_id)
+        ]
+        return bool(min(distances) <= self.max_match_distance)
+
+    def _object_id_to_features(self, object_id):
+        """Convert an object ID to a stable categorical feature.
+
+        Returns:
+            A float32-safe 24-bit integer derived from SHA-256.
         """
         # TODO H: Make this based on object similarity
-        # For now just taking sum of character ids in object name
-        return sum(ord(i) for i in object_id)
+        digest = hashlib.sha256(object_id.encode("utf-8")).digest()
+        return int.from_bytes(digest[:3], byteorder="big")
 
     def _fill_feature_weights_with_default(self, default: int) -> None:
         for input_channel, channel_tolerances in self.tolerances.items():
@@ -1128,20 +1132,29 @@ class EvidenceGraphLM(GraphLM):
                     )
                     self.feature_weights[input_channel][key] = default_weights
 
-    def _threshold_possible_matches(self, x_percent_scale_factor=1.0):
-        """Return possible matches based on evidence threshold.
+    def _threshold_possible_matches(
+        self, x_percent_scale_factor: float = 1.0
+    ) -> list[str]:
+        """Return the objects that are still possible given their evidence.
+
+        An object's evidence is the highest evidence of any of its hypotheses. Objects
+        without hypotheses are never possible matches. Objects with at least one
+        hypothesis are compared by their evidence:
+
+        - If the evidences differ clearly between objects (standard deviation above
+          0.1), an object stays possible if its evidence is greater than the highest
+          evidence minus `x_percent_threshold` percent of it. If the highest evidence
+          is not positive, no object stays possible.
+        - If the evidences are about equal, all objects stay possible, unless all
+          evidences are negative, in which case none do.
 
         Args:
-            x_percent_scale_factor: If desired, can check possible matches using a
-                scaled threshold; can be used to e.g. check whether hypothesis-testing
-                policy should focus on discriminating a single object's pose, vs.
-                between different object IDs, when we are half-way to the threshold
-                required for classification; "mod" --> modifier
-                By default set to identity and has no effect
-                Should be bounded 0:1.0
+            x_percent_scale_factor: Multiplier on `x_percent_threshold`. The default
+                of 1.0 leaves it unchanged. A smaller value narrows the margin below
+                the highest evidence, so fewer objects stay possible. Range: [0, 1].
 
         Returns:
-            The possible matches.
+            The graph IDs of the possible objects.
         """
         if len(self.graph_memory) == 0:
             logger.info("no objects in memory yet.")
@@ -1153,36 +1166,40 @@ class EvidenceGraphLM(GraphLM):
             logger.info("All hypothesis spaces are empty. No possible matches.")
             return []
 
-        # median_ge = np.median(graph_evidences)
-        mean_ge = np.mean(graph_evidences)
-        max_ge = np.max(graph_evidences)
-        std_ge = np.std(graph_evidences)
+        mean_graph_evidence = np.mean(graph_evidences)
+        max_graph_evidence = np.max(graph_evidences)
+        std_graph_evidence = np.std(graph_evidences)
 
-        if (std_ge > 0.1) or (max_ge < 0):
-            # If all evidences are below 0, return no possible objects
-            # th = max_ge - std_ge if max_ge > 0 else 0
+        if max_graph_evidence < 0:
+            logger.debug(f"All evidences are negative: {graph_evidences}")
+            return []
+
+        if std_graph_evidence > 0.1:
             x_percent_of_max = (
-                max_ge / 100 * self.x_percent_threshold * x_percent_scale_factor
+                max_graph_evidence
+                / 100
+                * self.x_percent_threshold
+                * x_percent_scale_factor
             )
-            th = max_ge - x_percent_of_max if max_ge > 0 else 0
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge > th]
+            threshold = max_graph_evidence - x_percent_of_max
+            possible_matches = [
+                graph_ids[i]
+                for i, graph_evidence in enumerate(graph_evidences)
+                if graph_evidence > threshold
+            ]
             logger.debug(f"evidences for each object: {graph_evidences}")
             logger.debug(
-                f"mean evidence: {np.round(mean_ge, 3)}, std: {np.round(std_ge, 3)}"
-                f" -> th={th}"
+                f"mean evidence: {np.round(mean_graph_evidence, 3)}, "
+                f"std: {np.round(std_graph_evidence, 3)} -> threshold={threshold}"
             )
-        elif len(self.graph_memory) == 1:
-            # Making it a bit more explicit what happens if we only have one graph
-            # in memory. In this case we basically recognize the object if the evidence
-            # is > object_evidence_threshold and we have resolved a pose.
-            # NOTE: This may not be the best way to handle this and can cause problems
-            # when learning from scratch.
-            # TODO: Figure out a better way to deal with incomplete and few objects in
-            # memory
-            pm = [graph_ids[i] for i, ge in enumerate(graph_evidences) if ge >= 0]
-        else:  # objects are about equally likely
-            pm = graph_ids
-        return pm
+            return possible_matches
+
+        # NOTE: A single object always ends up here, since the standard deviation of
+        # one value is 0. It stays possible unless its evidence is negative, which can
+        # cause problems when learning from scratch.
+        # TODO: Figure out a better way to deal with incomplete and few objects in
+        # memory
+        return graph_ids
 
     def _get_mlh_dict_from_id(self, graph_id, mlh_id):
         """Return dict with mlh information for given graph_id and mlh_id.
@@ -1197,6 +1214,7 @@ class EvidenceGraphLM(GraphLM):
         graph_hyps = self._hypotheses[graph_id]
         return {
             "graph_id": graph_id,
+            "mlh_id": mlh_id,
             "location": graph_hyps.locations[mlh_id],
             "rotation": Rotation.from_matrix(graph_hyps.poses[mlh_id]),
             "scale": self.get_object_scale(graph_id),
@@ -1210,7 +1228,7 @@ class EvidenceGraphLM(GraphLM):
             graph_id: If provided, find mlh pose for this object. If graph_id is None
                 look through all objects and finds most likely one.
 
-        Returns dict with keys: object_id, location, rotation, scale, evidence
+        Returns dict with keys: graph_id, mlh_id, location, rotation, scale, evidence
         """
         mlh = {}
         if graph_id is not None:

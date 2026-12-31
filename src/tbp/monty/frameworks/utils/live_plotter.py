@@ -81,8 +81,8 @@ class LivePlotter:
         view_finder_rgba = observation[first_sensor_module_agent_id][
             SensorID("view_finder")
         ]["rgba"]
-        if hasattr(first_learning_module, "get_current_mlh"):
-            mlh = first_learning_module.get_current_mlh()
+        if hasattr(first_learning_module, "_get_current_mlh"):
+            mlh = first_learning_module._get_current_mlh()
             if mlh["graph_id"] == "no_observations_yet":
                 mlh_model = None
             else:
@@ -162,8 +162,8 @@ class LivePlotter:
                 ec="white",
             )
             self.ax[0].add_patch(square)
-        if hasattr(first_learning_module, "get_current_mlh"):
-            mlh = first_learning_module.get_current_mlh()
+        if hasattr(first_learning_module, "_get_current_mlh"):
+            mlh = first_learning_module._get_current_mlh()
             if mlh and mlh["graph_id"] != "no_observations_yet":
                 graph_ids, evidences = first_learning_module.evidence_for_each_graph()
                 self.add_text(
@@ -230,7 +230,7 @@ class LivePlotter:
             new_text += f"with evidence {np.round(evidences[top_indices[1]], 2)}\n\n"
 
         new_text += r"$\bf{Possible}$ $\bf{matches:}$"
-        for gid, ev in zip(graph_ids, evidences):
+        for gid, ev in zip(graph_ids, evidences, strict=True):
             if gid in possible_matches:
                 new_text += f"\n{gid}: {np.round(ev, 1)}"
 

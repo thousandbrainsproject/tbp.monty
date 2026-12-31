@@ -8,8 +8,9 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Protocol
 
+from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.environments.environment import SemanticID
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 
@@ -21,13 +22,18 @@ __all__ = [
 class ExperimentMonty(Protocol):
     """Experiment interface to Monty model."""
 
+    primary_target: PrimaryTarget | None
+    """Primary target to recognize."""
+    semantic_id_to_label: dict[SemanticID, str] | None
+    """Mapping from semantic IDs to class labels."""
+
     def reset(self) -> None:
         """Reset the internal state of this Monty model."""
         ...
 
     def fixme_set_ground_truth(
         self,
-        primary_target: dict[str, Any] | None = None,
+        primary_target: PrimaryTarget | None = None,
         semantic_id_to_label: dict[SemanticID, str] | None = None,
     ) -> None:
         """Provide ground truth from experiment supervision.
@@ -51,8 +57,4 @@ class ExperimentMonty(Protocol):
         Args:
             mode: The experiment mode.
         """
-        ...
-
-    def is_done(self) -> bool:
-        """Return `True` if the model has reached a terminal condition."""
         ...

@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import json
+from typing import override
 
 import numpy as np
 import pandas as pd
 import wandb
-from typing_extensions import override
+from omegaconf import DictConfig
 
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.loggers.monty_handlers import MontyHandler
@@ -40,24 +41,30 @@ class WandbWrapper(MontyHandler):
     def __init__(
         self,
         wandb_handlers: list,
-        run_name: str,
         wandb_group: str | None = None,
-        config: dict | None = None,
         resume_wandb_run: bool = False,
         wandb_id: str | None = None,
     ):
-        self.name = run_name
         self.group = wandb_group
-        self.config = config
+        self.resume_wandb_run = resume_wandb_run
+        self.wandb_id = wandb_id if wandb_id is not None else ""
+        self.wandb_handlers = wandb_handlers
+
+    def wandb_init(self, run_name: str, config: DictConfig) -> None:
+        # Hydra interprets the types of list elements, so a tag that is all
+        # digits will cause a validation error because it becomes an integer instead
+        # of a string. We want to treat tags as strings, so we're explicitly converting
+        # them to strings here.
+        wandb_tags = [str(tag) for tag in config.get("wandb_tags", [])]
         self.wandb_logger = wandb.init(
-            name=self.name,
+            name=run_name + "_" + (self.wandb_id or ""),
             group=self.group,
             project="Monty",
-            config=config,
-            resume=resume_wandb_run,
-            id=wandb_id,
+            config=dict(config),
+            resume=self.resume_wandb_run,
+            id=self.wandb_id or "",
+            tags=wandb_tags,
         )
-        self.wandb_handlers = [wandb_handler() for wandb_handler in wandb_handlers]
 
     def report_episode(
         self,

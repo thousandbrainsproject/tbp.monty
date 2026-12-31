@@ -9,11 +9,13 @@
 from __future__ import annotations
 
 import copy
-from typing import Any
+import logging
+from collections.abc import Collection, Sequence
 
 import numpy as np
 
-from tbp.monty.cmp import Message
+from tbp.monty.cmp import Location, Message, location_mean
+from tbp.monty.experiment.primary_target import PrimaryTarget
 from tbp.monty.frameworks.environments.environment import SemanticID
 from tbp.monty.frameworks.models.evidence_matching.burst_sampling import (
     BurstSamplingHypothesesUpdater,
@@ -30,6 +32,8 @@ from tbp.monty.frameworks.models.mixins.no_reset_evidence import (
 from tbp.monty.memento import Memento
 
 __all__ = ["MontyForNoResetEvidenceGraphMatching", "NoResetEvidenceGraphLM"]
+
+logger = logging.getLogger(__name__)
 
 
 class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
@@ -88,8 +92,6 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
             return super().reset()
 
         # reset terminal state
-        self._is_done = False
-        self.reset_episode_steps()
         self.switch_to_matching_step()
         self._reset_terminal_states()
 
@@ -98,7 +100,7 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
 
     def fixme_set_ground_truth(
         self,
-        primary_target: dict[str, Any] | None = None,
+        primary_target: PrimaryTarget | None = None,
         semantic_id_to_label: dict[SemanticID, str] | None = None,
     ) -> None:
         if not self._super_set_ground_truth_called:
@@ -109,20 +111,35 @@ class MontyForNoResetEvidenceGraphMatching(MontyForEvidenceGraphMatching):
         self.primary_target = primary_target
         self.semantic_id_to_label = semantic_id_to_label
         for lm in self.learning_modules:
-            lm.primary_target = primary_target["object"]
-            lm.primary_target_rotation_quat = primary_target["quat_rotation"]
+            lm.primary_target = primary_target.object_name
+            lm.primary_target_rotation_quat = primary_target.quat_rotation
 
     def _reset_terminal_states(self):
         for lm in self.learning_modules:
             lm.set_individual_ts(None)
 
-    def _reset_modules_buffers(self):
-        """Resets buffers for LMs and SMs."""
+    def _reset_modules_buffers(self) -> None:
+        """Resets buffers for LMs and SMs.
+
+        TODO: Reconsider what to do here. There is a distinction between resetting
+              the modules, which may have impact on their processing, vs clearing
+              buffers that will not be returned to. The intent of this method is
+              a performance optimization to clear the buffers, so a generic
+              lm.reset() or sm.reset() will not work as intended, but reaching into
+              assumed methods and clearing them individually won't work in the long
+              term either.
+        """
         for lm in self.learning_modules:
             lm.buffer.reset()
         for sm in self.sensor_modules:
             sm.processed_obs = []
-            sm._snapshot_telemetry.reset()
+            # The below code reproduces previous behavior of resetting
+            # snapshot telemetry, but does so conditionally, so it
+            # does not fail on sensor modules that lack this attribute.
+            if hasattr(sm, "_snapshot_telemetry"):
+                snapshot_telemetry = sm._snapshot_telemetry
+                if hasattr(snapshot_telemetry, "reset"):
+                    snapshot_telemetry.reset()
 
 
 class NoResetEvidenceGraphLM(TheoreticalLimitLMLoggingMixin, EvidenceGraphLM):
@@ -166,7 +183,23 @@ class NoResetEvidenceGraphLM(TheoreticalLimitLMLoggingMixin, EvidenceGraphLM):
         # update any internal state based on the contents of memory.
         self.init_from_ltm()
 
-    def _add_displacements(self, percepts: list[Message]) -> list[Message]:
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        if self.last_location is None:
+            return
+
+        current_location = location_mean(messages)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
+        displacement = current_location - self.last_location
+        for graph_id, hypotheses in self._hypotheses.items():
+            self._hypotheses[graph_id] = self.hypotheses_updater.displace_hypotheses(
+                hypotheses, displacement, graph_id
+            )
+        self.last_location = current_location.copy()
+        self.buffer.last_location = current_location.copy()
+
+    def _add_displacements(self, percepts: Sequence[Message]) -> Sequence[Message]:
         """Add displacements to the current percept.
 
         Computes the displacement vector by subtracting the current location from the
@@ -181,8 +214,11 @@ class NoResetEvidenceGraphLM(TheoreticalLimitLMLoggingMixin, EvidenceGraphLM):
         Returns:
             The list of percepts, each updated with a displacement vector.
         """
-        sm_percepts = [p for p in percepts if p.sender_type == "SM"]
-        current_location = np.mean([p.location for p in sm_percepts], axis=0)
+        sm_percepts = [p for p in percepts if p.is_from_sm()]
+        current_location = location_mean(sm_percepts)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
         if self.last_location is not None:
             displacement = current_location - self.last_location
         else:
@@ -191,9 +227,10 @@ class NoResetEvidenceGraphLM(TheoreticalLimitLMLoggingMixin, EvidenceGraphLM):
         for p in percepts:
             p.set_displacement(displacement)
         self.last_location = current_location.copy()
+        self.buffer.last_location = current_location.copy()
         return percepts
 
-    def _agent_moved_since_reset(self):
+    def _agent_moved_since_reset(self) -> bool:
         """Overwrites the logic of whether the agent has moved since the last reset.
 
         In unsupervised inference, the first movement is detected on the first

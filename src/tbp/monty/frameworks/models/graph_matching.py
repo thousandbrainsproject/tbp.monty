@@ -10,53 +10,48 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, ClassVar, Collection, Sequence
+from collections.abc import Collection, Sequence
+from typing import Any, Literal
 
 import numpy as np
+import numpy.typing as npt
 import torch
 
-from tbp.monty.cmp import Goal, Message
+from tbp.monty import telemetry
+from tbp.monty.cmp import AttentionRegion, Goal, Location, Message, location_mean
 from tbp.monty.context import RuntimeContext
-from tbp.monty.experiment.match_criteria import MatchCriterion
+from tbp.monty.experiment.primary_target import PrimaryTarget
+from tbp.monty.experiment.recognition_status import (
+    RecognitionConclusion,
+    RecognitionStatus,
+)
 from tbp.monty.frameworks.environments.environment import SemanticID
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
-from tbp.monty.frameworks.loggers.exp_logger import BaseMontyLogger
-from tbp.monty.frameworks.loggers.graph_matching_loggers import (
-    BasicGraphMatchingLogger,
-    DetailedGraphMatchingLogger,
-    SelectiveEvidenceLogger,
-)
 from tbp.monty.frameworks.models.abstract_monty_classes import (
     LearningModule,
+    LearningModuleMessages,
     LMMemory,
 )
 from tbp.monty.frameworks.models.buffer import FeatureAtLocationBuffer
 from tbp.monty.frameworks.models.goal_generation import GraphGoalGenerator
 from tbp.monty.frameworks.models.monty_base import MontyBase
 from tbp.monty.frameworks.models.object_model import GraphObjectModel
-from tbp.monty.geometry import Rotation
+from tbp.monty.frameworks.utils.spatial_arithmetics import (
+    apply_rf_transform_to_points,
+)
+from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
 from tbp.monty.memento import Memento
+from tbp.monty.runtime import is_location_only_step
+from tbp.monty.telemetry.schemas import TelemetryEvent
 
 __all__ = ["GraphLM", "GraphMemory", "MontyForGraphMatching"]
 
 logger = logging.getLogger(__name__)
+telemeter = telemetry.getTelemeter(__name__)
 
 
 class MontyForGraphMatching(MontyBase):
     """General Monty model for recognizing objects using graphs."""
-
-    _match_criterion: MatchCriterion
-
-    LOGGING_REGISTRY: ClassVar[dict[str, type[BaseMontyLogger]]] = {
-        # Don't do any formal logging, just save models. Used for pretraining.
-        "SILENT": BaseMontyLogger,
-        # Log things like basic stats.csv files, data to reproduce experiments
-        "BASIC": BasicGraphMatchingLogger,
-        # Utter deforestation
-        "DETAILED": DetailedGraphMatchingLogger,
-        # Save specific stats necessary for object similarity analysis.
-        "SELECTIVE": SelectiveEvidenceLogger,
-    }
 
     def __init__(self, *args, **kwargs):
         """Initialize and reset LM."""
@@ -64,7 +59,7 @@ class MontyForGraphMatching(MontyBase):
 
     def fixme_set_ground_truth(
         self,
-        primary_target: dict[str, Any] | None = None,
+        primary_target: PrimaryTarget | None = None,
         semantic_id_to_label: dict[SemanticID, str] | None = None,
     ) -> None:
         self.primary_target = primary_target
@@ -100,7 +95,7 @@ class MontyForGraphMatching(MontyBase):
             # made it have possible matches now.
             lm.set_individual_ts(terminal_state=None)
 
-    def check_if_any_lms_updated(self):
+    def check_if_any_lms_updated(self) -> bool:
         """True if any LM received sensory information on the current episode step.
 
         Returns:
@@ -115,74 +110,8 @@ class MontyForGraphMatching(MontyBase):
         # Otherwise return False
         return False
 
-    def deal_with_time_out(self):
-        """Set LM terminal states to time_out."""
-        self._set_time_outs(global_time_out=True)
-
-    def check_terminal_conditions(self) -> bool:
-        """Check if all LMs have reached a terminal state.
-
-        This could be no_match, match, or time_out. If all LMs have reached one of these
-        states, end the episode.
-
-        Currently the episode just ends if
-            - the configured `match_criterion` is satisfied by the LMs that have
-              reached "match"
-            - all lms have reached "no_match"
-            - We have exceeded max_total_steps
-
-        Note:
-            In the future we may want to allow ending an episode when all states are
-            either match or no_match. Right now, the match lms will have to convince the
-            no_match lms of their detected object and pose for the episode to end which
-            may be more difficult if not all LMs know about all objects.
-
-        Returns:
-            True if the match criterion is satisfied, False otherwise.
-        """
-        # First check if all LMs have no match (for example in the first episode when
-        # we have no objects in memory yet). If that is the case there is no need to
-        # take max_steps or to spend time updating the lms terminal conditions. We could
-        # also reset the hypotheses of the no_match LMs to give them another chance to
-        # recover.
-        all_lms_no_match = True
-        for lm in self.learning_modules:
-            if lm.terminal_state != "no_match":
-                all_lms_no_match = False
-
-        if all_lms_no_match:
-            # No need to check any other conditions if all LMs have no_match
-            return True
-
-        # No need to check pose consensus if we haven't moved min steps yet.
-        if not self.exceeded_min_steps:
-            return False
-
-        # Check if LMs satisfy the match criterion
-        # TODO: we may also want to count no_match as done.
-        terminal_states: dict[str, str | None] = {}
-        for lm in self.learning_modules:
-            lm.update_terminal_condition()
-            logger.debug(
-                f"{lm.learning_module_id} has terminal state: {lm.terminal_state}"
-            )
-            terminal_states[lm.learning_module_id] = lm.terminal_state
-
-        if self._match_criterion(terminal_states):
-            logger.info("\n\nMONTY DETECTED MATCH\n\n")
-            return True
-
-        return False
-
-    # ------------------ Getters & Setters ---------------------
-
-    def set_is_done(self):
-        """Set the model's `is_done` flag.
-
-        Method that e.g. experiment classes can use to set the model's flag if
-        e.g. the total number of episode steps possible has been exceeded.
-        """
-        self._is_done = True
+    def deal_with_time_out(self) -> None:
+        self._set_time_outs()
 
     # ------------------ Logging & Saving ----------------------
     def load_state_dict_from_parallel(self, parallel_dirs, save=False):
@@ -224,50 +153,11 @@ class MontyForGraphMatching(MontyBase):
 
         self.load_state_dict(new_state_dict)
 
-    # ======================= Private ==========================
-    # ------------------- Main Algorithm -----------------------
-
-    def _step_learning_modules(self, ctx: RuntimeContext):
-        """Collect inputs and step each learning module."""
-        for i in range(len(self.learning_modules)):
-            sensory_inputs = self._collect_inputs_to_lm(i)
-            # If LM has any inputs, take a step
-            if sensory_inputs:
-                self._set_stepwise_targets(self.learning_modules[i], sensory_inputs)
-
-                if self.step_type == "matching_step":
-                    input_channels = [obs.sender_id for obs in sensory_inputs]
-                    logger.info(
-                        f"Sending input from {input_channels}"
-                        f" to {self.learning_modules[i].learning_module_id}"
-                    )
-                lm_step_method = getattr(self.learning_modules[i], self.step_type)
-                assert callable(lm_step_method), f"{lm_step_method} must be callable"
-                lm_step_method(ctx, sensory_inputs)
-                if self.step_type == "matching_step":
-                    logger.debug(f"Stepping learning module {i}")
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=True
-                )
-            else:
-                if self.step_type == "matching_step":
-                    logger.info(f"Skipping step on learning module {i}")
-                self.learning_modules[i].add_lm_processing_to_buffer_stats(
-                    lm_processed=False
-                )
-
-                """
-                Target-object remains unchanged if we're not passing information
-                to the LM
-                NOTE we may want to change this if we eventually want it to e.g.
-                classify when it's off an object (i.e. "off-object" is the target); this
-                could be done at the same time as we add better handling of off-object
-                observations
-                TODO make use of a buffer method to handle the below logging
-                """
-                self.learning_modules[i].stepwise_targets_list.append(
-                    self.learning_modules[i].stepwise_target_object
-                )
+    def _deliver_votes(self, votes_per_lm: Sequence[Any]) -> None:
+        combined_votes = self._combine_votes(votes_per_lm)
+        for i, lm in enumerate(self.learning_modules):
+            self.send_vote_to_lm(lm, i, combined_votes)
+            self.update_stats_after_vote(lm)
 
     def _combine_votes(self, votes_per_lm):
         """Combine outgoing votes using lm_to_lm_vote_matrix matrix.
@@ -386,145 +276,29 @@ class MontyForGraphMatching(MontyBase):
                 combined_votes.append(vote)
         return combined_votes
 
-    def _vote(self):
-        """Use lm_to_lm_vote_matrix to transmit votes between LMs."""
-        if self.lm_to_lm_vote_matrix is not None:
-            # Send out votes
-            votes_per_lm = []
-            for i in range(len(self.learning_modules)):
-                votes_per_lm.append(self.learning_modules[i].send_out_vote())
-
-            combined_votes = self._combine_votes(votes_per_lm)
-            # Receive votes
-            for i in range(len(self.learning_modules)):
-                logger.debug(f"------ Sending votes to LM {i} -------")
-                self.send_vote_to_lm(self.learning_modules[i], i, combined_votes)
-                self.update_stats_after_vote(self.learning_modules[i])
-
-        # Log possible matches
-        for lm in self.learning_modules:
-            pm = (
-                lm.get_possible_matches()
-                if lm.buffer.get_num_observations_on_object()
-                else []
-            )
-            logger.info(f"Possible matches for {lm.learning_module_id}: {pm}")
-
-    def _set_step_type_and_check_if_done(self):
-        """Check terminal conditions and decide if we change the step type."""
-        self.update_step_counters()
-
-        if self.step_type == "matching_step":
-            # Check that at least one LM has processed information, such that we should
-            # run check_terminal_conditions(); note in particular that
-            # check_terminal_conditions will e.g. increment symmetry evidence, so we
-            # should only run it if there was new information received
-            if self.check_if_any_lms_updated():
-                # Decide if we switch to exploratory step
-                enough_lms_done = self.check_terminal_conditions()
-
-                if enough_lms_done:
-                    # set terminal state of lms that are not done yet to time_out or
-                    # pose_time out. Other terminal states remain the same.
-                    self._set_time_outs(global_time_out=False)
-
-                    if self.experiment_mode is ExperimentMode.TRAIN:
-                        self.switch_to_exploratory_step()
-                        for sm in self.sensor_modules:
-                            sm.is_exploring = True
-
-                    elif (
-                        self.experiment_mode is ExperimentMode.EVAL
-                        and self.matching_steps > self.min_eval_steps
-                    ):
-                        self._is_done = True
-
-            else:
-                self.matching_steps -= 1
-
-        elif self.step_type == "exploratory_step":
-            if self.check_if_any_lms_updated():
-                if self.exploratory_steps >= self.num_exploratory_steps:
-                    self._is_done = True
-
-            else:
-                # If information was not passed to the LMs, then don't count as a true
-                # exploratory step
-                self.exploratory_steps -= 1
-
-                # Note that as for matching steps in MontyObjectRecognitionExperiment,
-                # Monty experiment classes handle the case where
-                # exploratory_steps is never being incremented (e.g. because we're in
-                # a void without any objects), ensuring that we eventually time-out
-                # according to max_total_steps
-
-    # ------------------------ Helper --------------------------
-    def _set_stepwise_targets(self, lm, sensory_inputs):
-        """Set the "stepwise" target for each learning module.
-
-        Based on the current sensory input, set the 'stepwise' target for each
-        learning module, i.e. the class label of the object it is actually receiving
-        sensory input from
-
-        TODO separate this out with the new Observation class; also the LM should
-        have its own method to update this attribute, rather than the Monty class
-        changing this
-        TODO: Add unit tests for this
-        """
-        try:
-            lm.stepwise_target_object = self.semantic_id_to_label[
-                SemanticID(sensory_inputs[0]._semantic_id)
-            ]
-            logger.debug(f"Stepwise target: {lm.stepwise_target_object}")
-        except KeyError:
-            # Semantic sensor may not be available, or the "patch" key
-            # may be different
-            logger.debug("Semantic ID not available for stepwise-targets")
-            lm.stepwise_target_object = "no_label"
-        except TypeError:
-            # semantic_id_to_label is not specified, e.g. in unit tests
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-        except AttributeError:
-            logger.debug("semantic_id_to_label mapping not specified")
-            lm.stepwise_target_object = "no_label"
-
-        # Add logging information : TODO use the buffer to log this appropriately
-        lm.stepwise_targets_list.append(lm.stepwise_target_object)
-
-    def _set_time_outs(self, global_time_out=False):
-        """Set terminal state of LMs that are not done yet to time_out.
-
-        Args:
-            global_time_out: If True, set Monty state to done so we don't go into
-                exploration mode anymore (if we timed out we didn't recognize an object
-                so exploration makes no sense since we won't add anything to memory).
-                This is set to False, if Monty didn't reach a global time out (exceeded
-                max_steps) but instead, the match criterion was satisfied by the LMs
-                that recognized an object. Then the other LMs will be set to time_out,
-                but we still want to explore.
-        """
+    def _set_time_outs(self) -> None:
+        """Set terminal state of LMs that are not done yet to time_out."""
         # Don't set LM states to time out if we were in exploratory mode
         if self.step_type != "exploratory_step":
             for lm in self.learning_modules:
                 if lm.terminal_state is None:
                     lm.terminal_state = "time_out"
-        if global_time_out:
-            # Don't go into exploratory mode if we timed out
-            self._is_done = True
 
 
 class GraphLM(LearningModule):
     """General Learning Module that contains a graph memory."""
 
+    _goals: list[Goal]
+    """Cache of goals for ``propose_region`` to reference."""
     possible_paths: dict[str, Any]
     detected_rotation_r: Rotation | None
+    primary_target: str | None
+    terminal_state: Literal["match", "no_match", "time_out"] | None
 
-    def __init__(self, initialize_base_modules=True) -> None:
+    def __init__(self, initialize_base_modules: bool = True) -> None:
         """Initialize general Learning Module based on graphs.
 
         Args:
-            rng: The random number generator.
             initialize_base_modules: Provides option to not intialize
                 the base modules if more specialized versions will be initialized in
                 child LMs. Defaults to True.
@@ -557,6 +331,7 @@ class GraphLM(LearningModule):
         self._init_GraphLM()
 
     def _init_GraphLM(self) -> None:  # noqa: N802
+        self._goals = []
         self.terminal_state = None
         self.detected_object = None
         self.detected_pose = [None for _ in range(7)]
@@ -578,8 +353,7 @@ class GraphLM(LearningModule):
 
     def fixme_reset_ground_truth(
         self,
-        # TODO: Create a specific type for `primary_target`.
-        primary_target: dict[str, Any] | None = None,
+        primary_target: PrimaryTarget | None = None,
     ) -> None:
         """Set target object var and reset others from last episode.
 
@@ -592,49 +366,118 @@ class GraphLM(LearningModule):
                 primary_target)
         """
         if primary_target is not None:
-            self.primary_target = primary_target["object"]
-            self.primary_target_rotation_quat = primary_target["quat_rotation"]
+            self.primary_target = primary_target.object_name
+            self.primary_target_rotation_quat = primary_target.quat_rotation
         self.stepwise_target_object = None
         self.stepwise_targets_list = []
 
-    def matching_step(
+    def path_integrate(self, messages: Collection[Location]) -> None:
+        pass
+
+    def receive(
         self,
         ctx: RuntimeContext,
-        percepts: Sequence[Message],
+        sm_percepts: Collection[Message] | None,
+        lm_percepts: Collection[Message],
+        lm_contexts: Collection[Message],  # noqa: ARG002
+        lm_votes: Collection[Message],  # noqa: ARG002
+        compute_possible_matches: bool = True,
     ) -> None:
-        """Update the possible matches given an observation."""
+        if sm_percepts is not None and is_location_only_step(sm_percepts):
+            self.add_lm_processing_to_buffer_stats(lm_processed=False)
+            self.stepwise_targets_list.append(self.stepwise_target_object)
+            return
+
         first_movement_detected = self._agent_moved_since_reset()
+        percepts = (
+            [*sm_percepts, *lm_percepts] if sm_percepts is not None else [*lm_percepts]
+        )
         buffer_data = self._add_displacements(percepts)
         self.buffer.append(buffer_data)
         self.buffer.append_input_percepts(percepts)
 
+        # TODO: Remove this early return.
+        #       It is the difference between an exploratory step and a matching step.
+        if not compute_possible_matches:
+            self.add_lm_processing_to_buffer_stats(lm_processed=True)
+            return
+
+        self._match(ctx, percepts, first_movement_detected=first_movement_detected)
+
+        self.add_lm_processing_to_buffer_stats(lm_processed=True)
+
+    def _match(
+        self,
+        ctx: RuntimeContext,
+        percepts: Collection[Message],
+        *,
+        first_movement_detected: bool,
+    ) -> None:
+        """Perform matching based on the current percepts and movement status.
+
+        Args:
+            ctx: The runtime context for the current step.
+            percepts: The percepts to consider for matching.
+            first_movement_detected: Whether the agent has moved since the last reset.
+        """
         if first_movement_detected:
             logger.debug("performing matching step.")
         else:
             logger.debug("we have not moved yet.")
 
+        feature_percepts = [p for p in percepts if p.process_features_in_lm]
+
         self._compute_possible_matches(
-            ctx, percepts, first_movement_detected=first_movement_detected
+            ctx, feature_percepts, first_movement_detected=first_movement_detected
         )
 
         if len(self.get_possible_matches()) == 0:
             self.set_individual_ts(terminal_state="no_match")
 
         if self.gsg is not None:
-            self.gsg.step(ctx, percepts)
+            self.gsg.step(ctx, feature_percepts)
 
         stats = self.collect_stats_to_save()
         self.buffer.update_stats(stats, append=self.has_detailed_logger)
 
-    def exploratory_step(
+        # TODO: Fix voting, currently there is no common voting message format
+        #       This is where voting handling would go.
+
+    def send(
         self,
         ctx: RuntimeContext,  # noqa: ARG002
-        percepts: Sequence[Message],
-    ) -> None:
-        """Step without trying to recognize object (updating possible matches)."""
-        buffer_data = self._add_displacements(percepts)
-        self.buffer.append(buffer_data)
-        self.buffer.append_input_percepts(percepts)
+    ) -> LearningModuleMessages:
+        contexts: dict[str, Message] = {}
+        percept = self.get_output()
+        # TODO: Fix voting, currently there is no common voting message format
+        possible_matches = set(self.get_possible_matches())
+        all_objects = set(self.get_all_known_object_ids())
+        votes = all_objects.difference(possible_matches)
+        logger.debug(
+            f"PM: {possible_matches} out of all: {all_objects} -> vote: {votes}"
+        )
+
+        if self.buffer.get_last_obs_processed() and self.gsg is not None:
+            goals = self.gsg.output_goals()
+        else:
+            goals = []
+
+        if goals:
+            region = AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+        else:
+            region = AttentionRegion.empty()
+
+        # TODO: Fix voting, current there is no common voting message format
+        return LearningModuleMessages(
+            contexts=contexts,
+            percept=percept,
+            votes=votes,
+            goals=goals,
+            region=region,
+        )
 
     def update_ltm_from_stm(self) -> None:
         """If training, update memory from buffer."""
@@ -695,16 +538,23 @@ class GraphLM(LearningModule):
         Only returned if the LM/GSG was stepped, otherwise returns empty list.
         """
         if self.buffer.get_last_obs_processed() and self.gsg is not None:
-            return self.gsg.output_goals()
+            self._goals = self.gsg.output_goals()
+        else:
+            self._goals = []
 
-        return []
+        return self._goals
 
-    def update_terminal_condition(self):
-        """Check if we have reached a terminal condition for this episode.
+    def propose_region(self) -> AttentionRegion:
+        """Returns attention region that ensures proposed goals can be attended to."""
+        if self._goals:
+            return AttentionRegion.uniform(
+                locations=np.array([goal.location for goal in self._goals]),
+                weight=AttentionRegion.MAX_WEIGHT,
+            )
+        return AttentionRegion.empty()
 
-        Returns:
-            Terminal state of the LM.
-        """
+    def update_terminal_condition(self) -> None:
+        """Update whether we have reached a terminal condition for this episode."""
         possible_matches = self.get_possible_matches()
         # no possible matches
         if len(possible_matches) == 0:
@@ -713,7 +563,7 @@ class GraphLM(LearningModule):
                 self.buffer.get_num_observations_on_object() > 0
             ):  # lm has gotten input during episode
                 self.buffer.stats["detected_location_rel_body"] = (
-                    self.buffer.get_current_location(input_channel="first")
+                    self.buffer.current_location()
                 )
         # 1 possible match
         elif (
@@ -736,21 +586,31 @@ class GraphLM(LearningModule):
             if self.terminal_state == "match":
                 self.set_individual_ts(None)
             logger.info(f"{self.learning_module_id} did not recognize an object yet.")
-        return self.terminal_state
+
+    @property
+    def recognition_status(self) -> RecognitionStatus:
+        conclusion = (
+            RecognitionConclusion(self.terminal_state)
+            if self.terminal_state is not None
+            else None
+        )
+        return RecognitionStatus(conclusion=conclusion)
 
     # ------------------ Getters & Setters ---------------------
 
     def set_experiment_mode(self, mode: ExperimentMode) -> None:
         self.mode = mode
 
-    def set_detected_object(self, terminal_state):
+    def set_detected_object(
+        self, terminal_state: Literal["match", "no_match"] | None
+    ) -> None:
         """Set the current graph ID.
 
         If we didn't recognize the object this will be new_object{n} where n is
         len(graph_memory) + 1. Otherwise it is the id of the graph that we recognized.
-        If we timed out it is None and we will not update the graph memory.
         """
         self.terminal_state = terminal_state
+        logger.debug(f"terminal state: {terminal_state}")
         if terminal_state is None:  # at beginning of episode
             graph_id = None
         elif (terminal_state == "no_match") or len(self.get_possible_matches()) == 0:
@@ -882,7 +742,9 @@ class GraphLM(LearningModule):
 
     # ------------------ Logging & Saving ----------------------
 
-    def set_individual_ts(self, terminal_state):
+    def set_individual_ts(
+        self, terminal_state: Literal["match", "no_match"] | None
+    ) -> None:
         logger.info(
             f"Setting terminal state of {self.learning_module_id} to {terminal_state}"
         )
@@ -912,7 +774,7 @@ class GraphLM(LearningModule):
             stats = self._add_detailed_stats(stats)
         return stats
 
-    def add_lm_processing_to_buffer_stats(self, lm_processed):
+    def add_lm_processing_to_buffer_stats(self, lm_processed: bool) -> None:
         """Update the buffer stats with whether the LM processed an observation.
 
         Add boolean of whether the LM processed an observation on this particular
@@ -984,16 +846,23 @@ class GraphLM(LearningModule):
         # QUESTION: Should this actually be something handled in LMs?
         raise NotImplementedError("Need to implement way to update memory hypotheses")
 
-    def _update_memory(self):
+    def _update_memory(self) -> None:
         """Give all infos to graph_memory.update_memory to determine how to update."""
-        args = self.buffer.get_infos_for_graph_update()
-        args["graph_id"] = self.detected_object
-        args["object_rotation"] = self.detected_rotation_r
-        if args["object_rotation"] is not None:
-            # TODO: find a solution that makes it more obvious when rotation is rel
-            # the model or rel environment.
-            args["object_rotation"] = args["object_rotation"].inv()
-        self.graph_memory.update_memory(**args)
+        if self.detected_object is None:
+            logger.info("no match found in time, not updating memory")
+            return
+
+        self.graph_memory.update_memory(
+            locations=self.buffer.get_all_locations_on_object(),
+            features=self.buffer.get_all_features_on_object(),
+            graph_id=self.detected_object,
+            object_location_rel_body=self.buffer.stats["detected_location_rel_body"],
+            location_rel_model=self.buffer.stats["detected_location_on_model"],
+            object_rotation=self.detected_rotation_r.inv()
+            if self.detected_rotation_r is not None
+            else None,
+            pose_vector_types=self.buffer.pose_vector_types,
+        )
 
     def _update_target_graph_mapping(self, detected_object, target_object):
         """Update dicts that keep track which graphs were built from which objects."""
@@ -1008,7 +877,7 @@ class GraphLM(LearningModule):
             else:
                 self.target_to_graph_id[target_object].add(detected_object)
 
-    def _agent_moved_since_reset(self):
+    def _agent_moved_since_reset(self) -> bool:
         return len(self.buffer) > 0
 
     # ------------------------ Helper --------------------------
@@ -1026,9 +895,12 @@ class GraphLM(LearningModule):
         Returns:
             Percepts with displacements.
         """
-        sm_percepts = [p for p in percepts if p.sender_type == "SM"]
+        sm_percepts = [p for p in percepts if p.is_from_sm()]
+        current_location = location_mean(sm_percepts)
+        assert current_location is not None, (
+            "Should have at least one sensor module percept with location"
+        )
         if self.buffer.last_location is not None:
-            current_location = np.mean([p.location for p in sm_percepts], axis=0)
             displacement = current_location - self.buffer.last_location
         else:
             displacement = np.zeros(3)
@@ -1098,6 +970,8 @@ class GraphMemory(LMMemory):
     Subclasses are DisplacementGraphMemory, FeatureGraphMemory and EvidenceGraphMemory.
     """
 
+    pose_vector_types: dict[str, type[SurfacePoseVectors | OrientationMatrix]]
+
     def __init__(self, graph_delta_thresholds=None, k=None) -> None:
         """Initialize a graph memory structure. This can then be filled with graphs.
 
@@ -1114,62 +988,101 @@ class GraphMemory(LMMemory):
         """
         self.graph_delta_thresholds = graph_delta_thresholds
         self.k = k
-        self.mode: ExperimentMode | None = None
         self.models_in_memory = {}
 
         # Array representation of features for each graph -> faster matching
         self.feature_array = {}
         self.feature_order = {}  # Order in which features are stored in feature_array
+        self.pose_vector_types = {}
 
     # =============== Public Interface Functions ===============
     # ------------------- Main Algorithm -----------------------
 
     def update_memory(
         self,
-        locations,
-        features,
-        graph_id,
-        object_location_rel_body,
-        location_rel_model,
-        object_rotation,
-    ):
-        """Determine how to update memory and call corresponding function."""
-        if graph_id is None:
-            logger.info("no match found in time, not updating memory")
+        locations: npt.NDArray,
+        features: dict[str, dict[str, npt.NDArray]],
+        graph_id: str,
+        object_location_rel_body: npt.NDArray,
+        location_rel_model: npt.NDArray,
+        object_rotation: Rotation | None,
+        pose_vector_types: dict[str, type[SurfacePoseVectors | OrientationMatrix]],
+    ) -> None:
+        """Determine how to update memory and call corresponding function.
+
+        How each channel's data is handled falls into one of three cases:
+
+        1. Unknown object: Points are stored as-is (i.e., untransformed) for all
+           channels.
+        2. Known object, known channel: Adds the points via ``_extend_graph``. Note
+           that the points will be transformed into the model's reference frame before
+           storage, but it is not this method's responsibility.
+        3. Known object, unknown channel: Transforms the points into this model's
+           reference frame (if `object_rotation` is not None). It then builds the new
+           graph.
+
+        """
+        # Determine this before the loop: channels added by this call must not
+        # make the object look like it was already in memory (and thus has a
+        # reference frame to transform into) for channels later in the loop.
+        object_known = graph_id in self.get_memory_ids()
+        if object_known:
+            logger.info(f"{graph_id} already in memory ({self.get_memory_ids()})")
         else:
-            for input_channel in features:
-                (
-                    input_channel_features,
+            logger.info(f"{graph_id} not in memory ({self.get_memory_ids()})")
+
+        self.pose_vector_types.update(pose_vector_types)
+
+        for input_channel, channel_features in features.items():
+            (
+                input_channel_features,
+                input_channel_locations,
+            ) = self._extract_entries_with_content(channel_features, locations)
+
+            if not object_known:
+                # Case 1: unknown object.
+                self._build_graph(
                     input_channel_locations,
-                ) = self._extract_entries_with_content(
-                    features[input_channel], locations[input_channel]
+                    input_channel_features,
+                    graph_id,
+                    input_channel,
                 )
-                # Update graph
-                if (
-                    graph_id in self.get_memory_ids()
-                    and input_channel in self.get_input_channels_in_graph(graph_id)
-                ):
-                    logger.info(
-                        f"{graph_id} already in memory ({self.get_memory_ids()})"
-                    )
-                    self._extend_graph(
-                        input_channel_locations,
-                        input_channel_features,
-                        graph_id,
-                        input_channel,
-                        object_location_rel_body,
-                        location_rel_model,
-                        object_rotation,
+            elif input_channel in self.get_input_channels_in_graph(graph_id):
+                # Case 2: known object, known channel.
+                self._extend_graph(
+                    input_channel_locations,
+                    input_channel_features,
+                    graph_id,
+                    input_channel,
+                    object_location_rel_body,
+                    location_rel_model,
+                    object_rotation,
+                )
+            else:
+                # Case 3: known object, unknown channel.
+                if object_rotation is None:
+                    logger.warning(
+                        f"No object rotation for {graph_id}; adding new channel "
+                        f"{input_channel} without transforming it into the "
+                        "object's reference frame."
                     )
                 else:
-                    logger.info(f"{graph_id} not in memory ({self.get_memory_ids()})")
-                    print(f"building graph for {input_channel}")
-                    self._build_graph(
+                    (
                         input_channel_locations,
                         input_channel_features,
-                        graph_id,
-                        input_channel,
+                    ) = apply_rf_transform_to_points(
+                        locations=input_channel_locations,
+                        features=input_channel_features,
+                        location_rel_model=location_rel_model,
+                        object_location_rel_body=object_location_rel_body,
+                        object_rotation=object_rotation,
                     )
+                self._build_graph(
+                    input_channel_locations,
+                    input_channel_features,
+                    graph_id,
+                    input_channel,
+                )
 
     def initialize_feature_arrays(self):
         for graph_id in self.get_memory_ids():
@@ -1240,7 +1153,7 @@ class GraphMemory(LMMemory):
         return list(self.models_in_memory[graph_id].keys())
 
     def get_graph_node_ids(self, graph_id, input_channel):
-        num_nodes = self.models_in_memory[graph_id][input_channel].x.shape[0]
+        num_nodes = self.models_in_memory[graph_id][input_channel].num_nodes
         return np.linspace(0, num_nodes - 1, num_nodes, dtype=int)
 
     def get_num_nodes_in_graph(self, graph_id, input_channel=None):
@@ -1252,7 +1165,7 @@ class GraphMemory(LMMemory):
             Number of nodes in graph.
         """
         if input_channel is not None:
-            return self.models_in_memory[graph_id][input_channel].x.shape[0]
+            return self.models_in_memory[graph_id][input_channel].num_nodes
 
         return sum(
             self.get_num_nodes_in_graph(graph_id, input_channel)
@@ -1272,7 +1185,7 @@ class GraphMemory(LMMemory):
         Returns:
             Dict of features at this node.
 
-        TODO: look into getting node_id > graph.x.shape[0] (by 1)
+        TODO: look into getting node_id > graph.num_nodes (by 1)
         """
         if feature_keys is None:
             feature_keys = self.features_to_use[input_channel]
@@ -1308,7 +1221,9 @@ class GraphMemory(LMMemory):
     # ======================= Private ==========================
 
     # ------------------- Main Algorithm -----------------------
-    def _add_graph_to_memory(self, model, graph_id):
+    def _add_graph_to_memory(
+        self, model: dict[str, GraphObjectModel], graph_id: str
+    ) -> None:
         """Add pretrained graph to memory.
 
         Initializes GridObjectModel and calls set_model.
@@ -1319,7 +1234,6 @@ class GraphMemory(LMMemory):
 
         """
         print(f"loading graph {model} of type {type(model)}")
-
         self.models_in_memory[graph_id] = model
 
     def remove_graph_from_memory(self, graph_id):
@@ -1354,6 +1268,7 @@ class GraphMemory(LMMemory):
         self.models_in_memory[graph_id][input_channel] = model
 
         logger.info(f"Added new graph with id {graph_id} to memory.")
+        telemeter.info(TelemetryEvent(kind="NewGraphAdded", graph_id=graph_id))
 
     def _extend_graph(
         self,

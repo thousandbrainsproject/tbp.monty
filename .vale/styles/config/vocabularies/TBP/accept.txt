@@ -6,6 +6,7 @@
 \b[aA]llocentric\b
 \b[aA]rXiv\b
 \bArtem\b
+\bAstral('s)?\b
 \bKirsanov\b
 \b[aA]gentic\b
 \b[Cc]allouts\b
@@ -139,6 +140,7 @@
 \bNum\b
 \bNumenta\b
 \bNumPy|Numpy\b
+\b[Nn]ushell\b
 \bO'Keefe\b
 \boverconstrained\b
 \bparallelization\b
@@ -150,12 +152,14 @@
 \b[pP]retrain(ed|ing)?\b
 \bprofiler\b
 \bPurdy\b
+\bPyrefly\b
 \bPyTorch\b
 \bRao\b
 \brdme\b
 \breimplements?\b
 \brepo\b
 \b[Rr]esampl(e|ed|ing)?\b
+\b[Rr]etinotopic(ally)?\b
 \b[Ss]accades?\b
 \bsaccading\b
 \bSampath\b
@@ -197,6 +201,7 @@
 \buntrusted\b
 \bURL\b
 \bUsrey\b
+\buv|UV\b
 \butils\b
 \bViviane\b
 \bvivo\b
@@ -224,3 +229,9 @@
 \b[Oo]pponency\b
 \bExcalidraw\b
 \blazyconfigs\b
+\bLoughborough\b
+\bMaixsense\b
+\bUfactory\b
+\b[Ss]uperpixels?\b
+\bSLIC\b
+\b[Vv]oxeliz(e|ed|es|ing)\b

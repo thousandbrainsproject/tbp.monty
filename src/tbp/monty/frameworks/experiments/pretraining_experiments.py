@@ -14,14 +14,11 @@ from pathlib import Path
 import numpy as np
 from omegaconf import DictConfig, OmegaConf
 
-from tbp.monty.context import RuntimeContext
-from tbp.monty.experiment.environment import (
-    SaccadeOnImageInterface,
-)
-from tbp.monty.frameworks.actions.actions import Action
+from tbp.monty.frameworks.environments.positioning_procedures import ObjectNotVisible
 from tbp.monty.frameworks.experiments.mode import ExperimentMode
 from tbp.monty.frameworks.experiments.monty_experiment import (
     MontyExperiment,
+    PreEpisodeResult,
 )
 from tbp.monty.geometry import Rotation
 
@@ -50,114 +47,86 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         output_dir = Path(config["logging"]["output_dir"])
         config["logging"]["output_dir"] = output_dir / "pretrained"
         self.first_epoch_object_location = {}
+        self.skip_on_object_not_visible = config.get(
+            "skip_on_object_not_visible", False
+        )
         super().__init__(config)
 
     def setup_experiment(self, config):
         super().setup_experiment(config)
         if "agents" in config["environment"]["env_init_args"]:
             agents_config = config["environment"]["env_init_args"]["agents"]
-            # Habitat agents are configured using `agent_args`.
-            # The way we configure Habitat agents only allows for one agent.
-            if "agent_args" in agents_config:
-                self.sensor_pos = np.array(agents_config["agent_args"]["positions"])
-            else:
-                # MuJoCo agents are configured using a list of partially applied
-                # agent constructors.
-                # TODO: support more than one agent, this assumes there's only one.
-
-                # Introspect the first agent partial to determine what the
-                # original sensor positions were.
-                sensor_cfgs = agents_config[0].keywords["sensor_configs"]
-                self.sensor_pos = np.array(
-                    [sensor["position"] for sensor in sensor_cfgs.values()]
-                )
+            # Introspect the first agent partial to determine what the
+            # original sensor positions were.
+            # TODO: Support more than one agent, this assumes there's only one.
+            sensor_cfgs = agents_config[0].keywords["sensor_configs"]
+            self.sensor_pos = np.array(
+                [sensor["position"] for sensor in sensor_cfgs.values()]
+            )
         else:
             self.sensor_pos = np.array([0, 0, 0])
 
-    def run_episode(self) -> None:
-        """Run a supervised episode on one object in one pose.
+    def pre_episode(self) -> PreEpisodeResult:
+        try:
+            result = super().pre_episode()
+        except ObjectNotVisible as error:
+            if (
+                not self.skip_on_object_not_visible
+                or self.experiment_mode is not ExperimentMode.TRAIN
+            ):
+                raise
+            target = self.env_interface.primary_target
+            logger.warning(
+                "Skipping training pose: object=%s position=%s rotation=%s reason=%s",
+                target.object_name,
+                target.position,
+                target.euler_rotation,
+                error,
+            )
+            self.train_episodes += 1
+            self.env_interface.post_episode()
+            return PreEpisodeResult(proceed=False)
 
-        In a supervised episode we only make exploratory steps (no object recognition
-        is attempted) since the target label is provided. The target label and pose
-        is then used to update the object model in memory.
-        For instance, this can be used to warm up the training by starting with some
-        models in memory instead of completely from scratch. It also makes testing
-        easier as long as we don't have a good solution for dealing with incomplete
-        objects.
-        """
-        self.pre_episode()
+        self.model.fixme_set_ground_truth(self.env_interface.primary_target)
+
+        # if it's the first time this object is shown, save its location. This is
+        # needed to provide the correct offset from the learned model when supervising.
+        current_object = self.env_interface.primary_target.object_name
+        if current_object not in self.first_epoch_object_location:
+            self.first_epoch_object_location[current_object] = (
+                self.env_interface.primary_target.position
+            )
+
         # Save compute if we are providing labels to all models, so don't need to
         # perform matching parts of LM updates (default is matching_step)
         all_lm_ids = [lm.learning_module_id for lm in self.model.learning_modules]
         if set(self.supervised_lm_ids) == set(all_lm_ids):
             self.model.switch_to_exploratory_step()
 
-        ctx = RuntimeContext(rng=self.rng)
+        return result
 
-        # Collect data about the object (exploratory steps)
-        num_steps = 0
-        actions: list[Action] = []
-        while True:
-            observations, proprioceptive_state = self.env_interface.step(actions)
+    def post_episode(self) -> None:
+        self._pass_target_info_to_model()
+        return super().post_episode()
 
-            num_steps += 1
-            if self.show_sensor_output:
-                is_saccade_on_image_env_interface = isinstance(
-                    self.env_interface, SaccadeOnImageInterface
-                )
-                self.live_plotter.show_observations(
-                    *self.live_plotter.hardcoded_assumptions(observations, self.model),
-                    num_steps,
-                    is_saccade_on_image_env_interface,
-                )
-            try:
-                actions = self.model.step(ctx, observations, proprioceptive_state)
-                actions = self._step_hook(
-                    ctx,
-                    self.model,
-                    self.supervised_lm_ids if self.supervised_lm_ids else [],
-                    num_steps,
-                    observations,
-                    actions,
-                )
-            except StopIteration:
-                # TODO: StopIteration is being thrown by NaiveScanPolicy to signal
-                #       episode termination. This is a holdover from when we used
-                #       iterators. However, this also abdicates control of the
-                #       experiment to the policy. We should find a better way to handle
-                #       this, so that the experiment can control the episode termination
-                #       fully. For example, we know how many steps the policy will take,
-                #       so the experiment can set max steps based on that knowledge
-                #       alone.
-                break
-            if self.model.is_done:
-                break
-
-            # Even if many exploratory steps have not sent information to learning
-            # modules (so is_done remains False), eventually terminate exploration
-            # TODO: should we use model.total_steps here?
-            if self.model.episode_steps >= self.max_total_steps:
-                break
-
+    def _pass_target_info_to_model(self) -> None:
         # Pass target info to model --> will overwrite (where specified)
         # with the ground truth labels just before models are updated in memory.
         target = self.env_interface.primary_target
-        self.model.detected_object = self.model.primary_target["object"]
+        self.model.detected_object = self.model.primary_target.object_name
         for lm in self.model.learning_modules:
             if lm.learning_module_id in self.supervised_lm_ids:
-                lm.detected_object = target["object"]
-                lm.buffer.stats["possible_matches"] = [target["object"]]
-                lm.buffer.stats["detected_location_on_model"] = (
-                    self.first_epoch_object_location[target["object"]]
+                lm.detected_object = target.object_name
+                lm.buffer.stats["possible_matches"] = [target.object_name]
+                lm.buffer.stats["detected_location_on_model"] = np.array(
+                    self.first_epoch_object_location[target.object_name]
                 )
                 lm.buffer.stats["detected_location_rel_body"] = np.array(
-                    target["position"]
+                    target.position
                 )
-                lm.buffer.stats["detected_rotation"] = target["euler_rotation"]
-                lm.detected_rotation_r = Rotation.from_quat(
-                    target["quat_rotation"]
-                ).inv()
-                lm.buffer.stats["detected_scale"] = target["scale"]
+                lm.buffer.stats["detected_rotation"] = target.euler_rotation
+                lm.detected_rotation_r = Rotation.from_quat(target.quat_rotation).inv()
+                lm.buffer.stats["detected_scale"] = target.scale
             else:
                 # wipe LMs hypotheses so we don't update those models
                 lm.possible_matches = []
@@ -183,44 +152,6 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
                             lm_offset_model_rf
                         )
 
-        # Update the model in memory
-        self.post_episode(num_steps)
-
-    def pre_episode(self):
-        """Pre episode where we pass target object to the model for logging."""
-        if self.experiment_mode is ExperimentMode.TRAIN:
-            logger.info(
-                f"running train epoch {self.train_epochs} "
-                f"train episode {self.train_episodes}"
-            )
-        else:
-            logger.info(
-                f"running eval epoch {self.eval_epochs} "
-                f"eval episode {self.eval_episodes}"
-            )
-
-        self.reset_episode_rng()
-
-        self._restore_monty()
-
-        self.model.fixme_set_ground_truth(self.env_interface.primary_target)
-        self.env_interface.pre_episode(self.rng)
-
-        self.max_steps = self.max_train_steps  # no eval mode here
-
-        self.logger_handler.pre_episode(self.logger_args)
-
-        # if it's the first time this object is shown, save its location. This is
-        # needed to provide the correct offset from the learned model when supervising.
-        current_object = self.env_interface.primary_target["object"]
-        if current_object not in self.first_epoch_object_location:
-            self.first_epoch_object_location[current_object] = (
-                self.env_interface.primary_target["position"]
-            )
-
-        if self.show_sensor_output:
-            self.live_plotter.initialize_online_plotting()
-
     def post_epoch(self):
         """Post epoch without saving state_dict."""
         self.logger_handler.post_epoch(self.logger_args)
@@ -233,8 +164,6 @@ class MontySupervisedObjectPretrainingExperiment(MontyExperiment):
         self.experiment_mode = ExperimentMode.TRAIN
         self.logger_handler.pre_train(self.logger_args)
         self.model.set_experiment_mode(self.experiment_mode)
-        for sm in self.model.sensor_modules:
-            sm.save_raw_obs = False
         for _ in range(self.n_train_epochs):
             self.run_epoch()
         self.logger_handler.post_train(self.logger_args)

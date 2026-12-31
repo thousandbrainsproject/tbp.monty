@@ -4,12 +4,7 @@ experiment:
     do_train: false
     monty_config:
       monty_class: ${monty.class:tbp.monty.frameworks.models.graph_matching.MontyForGraphMatching}
-      monty_args:
-        num_exploratory_steps: 1000
-        min_eval_steps: ${constants.min_eval_steps}
-        min_train_steps: 3
-        max_total_steps: 2500
-      motor_system_config:
+      motor_system:
         _target_: tbp.monty.frameworks.models.motor_system.MotorSystem
         policy_selector:
           _target_: tbp.monty.frameworks.models.motor_policy_selectors.SinglePolicySelector
@@ -64,9 +59,11 @@ experiment:
           - mean_curvature_sc
           save_raw_obs: true
         sensor_module_1:
-          _target_: tbp.monty.frameworks.models.sensor_modules.Probe
+          _target_: tbp.monty.experiment.sensor_module.ExperimentSensorModule
           sensor_module_id: view_finder
-          save_raw_obs: true
+          sensor_id: view_finder
+          transforms:
+          - _target_: tbp.monty.experiment.sensor_modules.telemetry.Snapshot
       sm_to_agent_dict:
         patch: agent_id_0
         view_finder: agent_id_0
@@ -179,32 +176,42 @@ experiment:
       - 2
       - 3
     eval_env_interface_class: ${monty.class:tbp.monty.experiment.environment.SaccadeOnImageInterface}
+    recognition_strategy:
+      _target_: tbp.monty.experiment.recognition_strategy.Any
+      strategies:
+      - _target_: tbp.monty.experiment.recognition_strategy.MontyForGraphMatchingSetStepTypeAndCheckIfDone
+        match_criterion:
+          _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
+          count: 1
+        min_train_steps: 3
+        min_eval_steps: ${constants.min_eval_steps}
+        num_exploratory_steps: 1000
+      - _target_: tbp.monty.experiment.recognition_strategy.ObjectRecognition
+        max_train_steps: 1000
+        max_eval_steps: 500
+        max_total_steps: 6000
     logging:
-      monty_log_level: BASIC
-      monty_handlers:
-      - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.BasicCSVStatsHandler}
-      wandb_handlers:
-      - ${monty.class:tbp.monty.frameworks.loggers.wandb_handlers.BasicWandbTableStatsHandler}
-      - ${monty.class:tbp.monty.frameworks.loggers.wandb_handlers.BasicWandbChartStatsHandler}
       python_log_level: WARNING
       python_log_to_file: true
       python_log_to_stderr: true
       output_dir: ${path.expanduser:${oc.env:MONTY_LOGS}/projects/evidence_eval_runs/logs}
-      resume_wandb_run: false
-      wandb_id:
-        _target_: wandb.util.generate_id
-      wandb_group: benchmark_experiments
+      monty_data_logger:
+        _target_: tbp.monty.frameworks.loggers.graph_matching_loggers.BasicGraphMatchingLogger
+        handlers:
+        - _target_: tbp.monty.frameworks.loggers.monty_handlers.BasicCSVStatsHandler
+        - _target_: tbp.monty.frameworks.loggers.wandb_handlers.WandbWrapper
+          resume_wandb_run: false
+          wandb_handlers:
+          - _target_: tbp.monty.frameworks.loggers.wandb_handlers.BasicWandbTableStatsHandler
+          - _target_: tbp.monty.frameworks.loggers.wandb_handlers.BasicWandbChartStatsHandler
+          wandb_id:
+            _target_: wandb.util.generate_id
+          wandb_group: benchmark_experiments
       run_name: multi_object_world_image_on_scanned_model
     show_sensor_output: false
-    max_train_steps: 1000
-    max_eval_steps: 500
-    max_total_steps: 6000
     n_train_epochs: 3
     n_eval_epochs: 1
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_numenta_lab_obj/pretrained/
-    match_criterion:
-      _target_: tbp.monty.experiment.match_criteria.AnyLMsMatch
-      count: 1
     seed: 42
     supervised_lm_ids: []
     python_log_level: DEBUG
@@ -212,7 +219,6 @@ experiment:
 episodes: all
 num_parallel: 16
 print_cfg: false
-quiet_habitat_logs: true
 constants:
   default_all_noise_params:
     features:
@@ -228,8 +234,8 @@ constants:
   - hsv
   - principal_curvatures_log
   min_eval_steps: 20
-  pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v13}
-  compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v4}
+  pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v18}
+  compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v19}
   rotations_all_count: 14
   rotations_all:
   - - 0
@@ -273,6 +279,26 @@ constants:
     - 0
   - - 325
     - 225
+    - 0
+  rotations_cube_faces_count: 6
+  rotations_cube_faces:
+  - - 0
+    - 0
+    - 0
+  - - 0
+    - 90
+    - 0
+  - - 0
+    - 180
+    - 0
+  - - 0
+    - 270
+    - 0
+  - - 90
+    - 0
+    - 0
+  - - 90
+    - 180
     - 0
   rotations_3_count: 3
   rotations_3:

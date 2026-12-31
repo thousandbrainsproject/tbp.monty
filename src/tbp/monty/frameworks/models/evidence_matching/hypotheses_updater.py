@@ -10,11 +10,11 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, ContextManager, Dict, Literal, Optional, Protocol
+from contextlib import AbstractContextManager
+from typing import Any, Literal, Protocol, Self
 
 import numpy as np
 import numpy.typing as npt
-from typing_extensions import Self
 
 from tbp.monty.frameworks.models.evidence_matching.channels import (
     all_usable_input_channels,
@@ -44,38 +44,57 @@ from tbp.monty.frameworks.utils.graph_matching_utils import (
 from tbp.monty.frameworks.utils.spatial_arithmetics import (
     align_multiple_orthonormal_vectors,
 )
-from tbp.monty.geometry import Rotation
+from tbp.monty.geometry import OrientationMatrix, Rotation, SurfacePoseVectors
 
 logger = logging.getLogger(__name__)
 
-HypothesesUpdateTelemetry = Optional[Dict[str, Any]]
-HypothesesUpdaterTelemetry = Dict[str, Any]
+
+HypothesesUpdateTelemetry = dict[str, Any] | None
+HypothesesUpdaterTelemetry = dict[str, Any]
 
 
-class HypothesesUpdater(ContextManager[Self], Protocol):
+class HypothesesUpdater(AbstractContextManager, Protocol):
     def reset(self) -> None:
         """Resets updater at the beginning of an episode."""
 
-    def update_hypotheses(
+    def displace_hypotheses(
+        self,
+        hypotheses: Hypotheses,
+        displacement: npt.NDArray[np.float64] | None,
+        graph_id: str,
+    ) -> Hypotheses:
+        """Displace existing hypothesis locations by the sensed displacement.
+
+        Implementations should be a no-op when there are no hypotheses yet or there is
+        no displacement (e.g. before the first movement).
+
+        Args:
+            hypotheses: Hypothesis space for the graph.
+            displacement: LM displacement between the current and previous input.
+            graph_id: ID of the graph being updated.
+
+        Returns:
+            The displaced hypothesis space.
+        """
+        ...
+
+    def update_evidence(
         self,
         hypotheses: Hypotheses,
         features: dict,
-        displacement: npt.NDArray[np.float64] | None,
         graph_id: str,
         evidence_update_threshold: float,
     ) -> tuple[Hypotheses | None, HypothesesUpdateTelemetry]:
-        """Update hypotheses based on sensor displacement and sensed features.
+        """Update hypothesis evidence from sensed features (and initialize as needed).
 
         Args:
             hypotheses: Hypothesis space for the graph.
             features: Input features keyed by channel name.
-            displacement: LM displacement between the current and previous input.
             graph_id: ID of the graph being updated.
             evidence_update_threshold: Evidence update threshold.
 
         Returns:
-            Updated graph hypothesis space (or None if no channels available)
-            and telemetry.
+            Updated hypothesis space (or None if no channels available) and telemetry.
         """
         ...
 
@@ -192,36 +211,25 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
         """Exit context manager, runs after updating the hypotheses."""
 
     def reset(self) -> None:
-        """Resets updater at the beginning of an episode."""
         self._initialized_channels = {}
 
-    def update_hypotheses(
+    def displace_hypotheses(
+        self,
+        hypotheses: Hypotheses,
+        displacement: npt.NDArray[np.float64] | None,
+        graph_id: str,  # noqa: ARG002
+    ) -> Hypotheses:
+        if hypotheses.count == 0 or displacement is None:
+            return hypotheses
+        return self._hypotheses_displacer.displace_hypotheses(displacement, hypotheses)
+
+    def update_evidence(
         self,
         hypotheses: Hypotheses,
         features: dict,
-        displacement: npt.NDArray[np.float64] | None,
         graph_id: str,
         evidence_update_threshold: float,
     ) -> tuple[Hypotheses | None, HypothesesUpdateTelemetry]:
-        """Update hypotheses based on sensor displacement and sensed features.
-
-        Updates the existing hypothesis space or initializes a new hypothesis space
-        if one does not exist (i.e., at the beginning of the episode). Updating the
-        hypothesis space includes displacing the hypotheses' possible locations, as well
-        as updating their evidence scores. Evidence from all available input channels
-        is computed and summed by the HypothesesDisplacer.
-
-        Args:
-            hypotheses: Hypothesis space for the graph.
-            features: Input features keyed by channel name.
-            displacement: LM displacement between the current and previous input.
-            graph_id: Identifier of the graph being updated.
-            evidence_update_threshold: Evidence update threshold.
-
-        Returns:
-            Updated hypothesis space (or None if no channels available)
-            and telemetry.
-        """
         # Get all usable input channels
         # NOTE: We might also want to check the confidence in the input channel
         # features, but this information is currently not available here.
@@ -252,16 +260,12 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
                 self._initialized_channels[graph_id].add(channel)
             return Hypotheses.concatenate(all_hyps), {}
 
-        # We only displace existing hypotheses since the newly sampled
-        # hypotheses should not be affected by the displacement from the last
-        # sensory input.
-        displaced_hypotheses, displacer_telemetry = (
-            self._hypotheses_displacer.displace_hypotheses_and_compute_evidence(
-                displacement=displacement,
+        updated_hypotheses, displacer_telemetry = (
+            self._hypotheses_displacer.compute_evidence(
                 features=features,
                 evidence_update_threshold=evidence_update_threshold,
                 graph_id=graph_id,
-                possible_hypotheses=hypotheses,
+                hypotheses=hypotheses,
             )
         )
 
@@ -272,12 +276,12 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
             if ch not in self._initialized_channels[graph_id]
         ]
         if new_channels:
-            displaced_hypotheses = self._initialize_new_channels(
-                displaced_hypotheses, features, new_channels, graph_id
+            updated_hypotheses = self._initialize_new_channels(
+                updated_hypotheses, features, new_channels, graph_id
             )
 
         telemetry = {"mlh_prediction_error": displacer_telemetry.mlh_prediction_error}
-        return displaced_hypotheses, telemetry
+        return updated_hypotheses, telemetry
 
     def _initialize_new_channels(
         self,
@@ -325,18 +329,19 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
         return Hypotheses.concatenate([hypotheses, *new_hyps])
 
     def _get_all_informed_possible_poses(
-        self, graph_id: str, sensed_channel_features: dict, input_channel: str
-    ):
+        self, graph_id: str, sensed_channel_features: dict[str, Any], input_channel: str
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Initialize hypotheses on possible rotations for each location.
 
         This is similar to _get_informed_possible_poses but doesn't require looping
         over nodes.
 
-        For this, we use the surface normal and curvature directions and check how
-        they would have to be rotated to match between sensed and stored vectors
-        at each node. If principal curvature is similar in both directions, the
-        direction vectors cannot inform this and we have to uniformly sample multiple
-        possible rotations along this plane.
+        For this, we check how the sensed pose vectors would have to be rotated to
+        match the stored ones at each node. For ``SurfacePoseVectors``, the PCs have no
+        sign, so we test both directions. If PC is similar in both directions, the
+        direction vectors cannot inform this, and we have to uniformly sample multiple
+        possible rotations along this plane. ``OrientationMatrix`` is a signed
+        orientation, so a single rotation per node aligns them.
 
         Note:
             In general this initialization of hypotheses determines how well the
@@ -344,8 +349,16 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
             should think about whether this is the most robust way to initialize
             hypotheses.
 
+        Args:
+            graph_id: The ID of the graph to initialize hypotheses for.
+            sensed_channel_features: Sensed features of the input channel.
+            input_channel: Input channel to initialize hypotheses for.
+
         Returns:
             The possible locations and rotations.
+
+        Raises:
+            TypeError: If unsupported pose_vector type.
         """
         all_possible_locations = np.zeros((1, 3))
         all_possible_rotations = np.zeros((1, 3, 3))
@@ -355,16 +368,24 @@ class DefaultHypothesesUpdater(HypothesesUpdater):
             graph_id, input_channel
         )
         sensed_directions = sensed_channel_features["pose_vectors"]
-        # Check if PCs in patch are similar -> need to sample more directions
-        if (
-            "pose_fully_defined" in sensed_channel_features
-            and not sensed_channel_features["pose_fully_defined"]
-        ):
-            possible_s_d = possible_sensed_directions(
-                sensed_directions, self.umbilical_num_poses
-            )
-        else:
-            possible_s_d = possible_sensed_directions(sensed_directions, 2)
+        match sensed_directions:
+            case OrientationMatrix(value=orientation):
+                possible_s_d: list[npt.NDArray[np.float64]] = [orientation]
+            case SurfacePoseVectors():
+                # Check if PCs in patch are similar -> need to sample more directions
+                if (
+                    "pose_fully_defined" in sensed_channel_features
+                    and not sensed_channel_features["pose_fully_defined"]
+                ):
+                    possible_s_d = possible_sensed_directions(
+                        sensed_directions, self.umbilical_num_poses
+                    )
+                else:
+                    possible_s_d = possible_sensed_directions(sensed_directions, 2)
+            case _:
+                raise TypeError(
+                    f"Unsupported pose_vector type: {type(sensed_directions)}"
+                )
 
         for s_d in possible_s_d:
             # Since we have orthonormal vectors and know their correspondence we can

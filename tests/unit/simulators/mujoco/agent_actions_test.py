@@ -8,9 +8,10 @@
 # https://opensource.org/licenses/MIT.
 from __future__ import annotations
 
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
-from typing import Callable, ClassVar, Generator, cast
+from typing import ClassVar, Concatenate, ParamSpec, Self, cast
 from unittest import TestCase
 
 import hypothesis.strategies as st
@@ -20,7 +21,6 @@ import pytest
 import quaternion as qt
 from hypothesis import example, given, settings
 from parameterized import parameterized_class
-from typing_extensions import Concatenate, ParamSpec, Self
 
 from tbp.monty.frameworks.actions.actions import (
     LookDown,
@@ -50,9 +50,9 @@ from tbp.monty.simulators.mujoco.simulator import (
     DEFAULT_RESOLUTION,
     ActuateMethodMissing,
 )
+from tests.strategies.geometry import position
 from tests.unit.simulators.mujoco.strategies import (
     constrained_angle,
-    position,
     unit_quaternion,
     x_rotation_quaterion,
 )
@@ -62,10 +62,10 @@ PATCH_SENSOR_ID = SensorID("sensor_id_0")
 
 P = ParamSpec("P")
 
+type ActionsTestMethod[**P] = Callable[Concatenate[ActionsTest, P], None]
 
-def sim_reset(
-    fn: Callable[Concatenate[ActionsTest, P], None],
-) -> Callable[Concatenate[ActionsTest, P], None]:
+
+def sim_reset[**P](fn: ActionsTestMethod[P]) -> ActionsTestMethod[P]:
     """A test decorator that resets the simulator on exit.
 
     Needed because Hypothesis runs all the test cases for a @given test in one run
@@ -85,7 +85,7 @@ def sim_reset(
 
 
 @contextmanager
-def skip_on_missing_actuate() -> Generator[None, None, None]:
+def skip_on_missing_actuate() -> Generator[None]:
     """A test decorator that skips tests for missing actuate methods.
 
     Not all agents implement all actuate methods, so we skip the tests that
@@ -398,6 +398,8 @@ class ActionsTest(TestCase):
         left_distance=st.floats(min_value=0.0, max_value=10.0),
         forward_distance=st.floats(min_value=0.0, max_value=10.0),
     )
+    # Example that ends back at the origin, where the expected distance is exactly 0.
+    @example(delta_theta=90.0, left_distance=1.0, forward_distance=1.0)
     @settings(deadline=None)
     @skip_on_missing_actuate()
     @sim_reset
@@ -438,7 +440,7 @@ class ActionsTest(TestCase):
         )
 
         assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
+        np.testing.assert_allclose(agent_pos, expected_pos, atol=DEFAULT_TOLERANCE)
         # Invariant: the agent shouldn't ever leave the XZ plane as a result of
         # an OrientHorizontal action.
         assert agent_pos[Axis.Y] == expected_pos[Axis.Y], (
@@ -448,10 +450,13 @@ class ActionsTest(TestCase):
         # should match the Law of Cosines.
         a, b = left_distance, forward_distance
         theta = np.deg2rad(90 - delta_theta)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(theta))
+        # Rounding can make the squared distance slightly negative when it's near 0.
+        squared_distance = max(a**2 + b**2 - 2 * a * b * np.cos(theta), 0.0)
+        expected_distance = np.sqrt(squared_distance)
         np.testing.assert_allclose(
             np.linalg.norm(agent_pos),
             expected_distance,
+            atol=DEFAULT_TOLERANCE,
             err_msg="OrientHorizontal action does not obey the Law of Cosines.",
         )
 
@@ -460,6 +465,8 @@ class ActionsTest(TestCase):
         down_distance=st.floats(min_value=0.0, max_value=10.0),
         forward_distance=st.floats(min_value=0.0, max_value=10.0),
     )
+    # Example that ends back at the origin, where the expected distance is exactly 0.
+    @example(delta_phi=90.0, down_distance=1.0, forward_distance=1.0)
     @settings(deadline=None)
     @skip_on_missing_actuate()
     @sim_reset
@@ -488,9 +495,9 @@ class ActionsTest(TestCase):
         )
 
         assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
+        np.testing.assert_allclose(agent_pos, expected_pos, atol=DEFAULT_TOLERANCE)
         assert agent_rot.approx_equal(expected_rot)
-        np.testing.assert_allclose(agent_pos, expected_pos)
+        np.testing.assert_allclose(agent_pos, expected_pos, atol=DEFAULT_TOLERANCE)
         # Invariant: the agent shouldn't ever leave the YZ plane as a result of
         # an OrientHorizontal action.
         assert agent_pos[Axis.X] == expected_pos[Axis.X], (
@@ -500,10 +507,13 @@ class ActionsTest(TestCase):
         # should match the Law of Cosines.
         a, b = down_distance, forward_distance
         phi = np.deg2rad(90 - delta_phi)
-        expected_distance = np.sqrt(a**2 + b**2 - 2 * a * b * np.cos(phi))
+        # Rounding can make the squared distance slightly negative when it's near 0.
+        squared_distance = max(a**2 + b**2 - 2 * a * b * np.cos(phi), 0.0)
+        expected_distance = np.sqrt(squared_distance)
         np.testing.assert_allclose(
             np.linalg.norm(agent_pos),
             expected_distance,
+            atol=DEFAULT_TOLERANCE,
             err_msg="OrientVertical action does not obey the Law of Cosines.",
         )
 
@@ -535,7 +545,9 @@ class ActionsTest(TestCase):
 
         expected_pos = direction_vector * distance
 
-        np.testing.assert_allclose(agent_state.position, expected_pos)
+        np.testing.assert_allclose(
+            agent_state.position, expected_pos, atol=DEFAULT_TOLERANCE
+        )
 
         # Invariant: MoveTangentially should not rotate the agent's orientation.
         expected_rot = Rotation.from_euler("xyz", ZERO_VECTOR)
@@ -580,4 +592,52 @@ class ActionsTest(TestCase):
         agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
 
         assert agent_rot.approx_equal(Rotation.from_quat(IDENTITY_QUATERNION))
-        np.testing.assert_allclose(ZERO_VECTOR, agent_state.position)
+        np.testing.assert_allclose(
+            agent_state.position, ZERO_VECTOR, atol=DEFAULT_TOLERANCE
+        )
+
+    @given(
+        distance=st.floats(min_value=0.0, max_value=10.0),
+        theta=st.floats(min_value=-np.pi, max_value=np.pi),
+        agent_rotation=unit_quaternion(),
+    )
+    @settings(deadline=None)
+    @skip_on_missing_actuate()
+    @sim_reset
+    def test_move_tangentially_from_rotated_agent(
+        self: Self, /, distance: float, theta: float, agent_rotation: QuaternionWXYZ
+    ) -> None:
+        self.sim.step(
+            [
+                SetAgentPose(
+                    agent_id=AGENT_ID,
+                    location=ZERO_VECTOR,
+                    rotation_quat=agent_rotation,
+                )
+            ]
+        )
+        # MoveTangentially directions are in world coordinates. The surface policies
+        # rotate their agent-relative heading by the agent's rotation before
+        # creating the action, so we do the same here.
+        offset = np.pi / 2
+        heading = np.array([np.cos(theta - offset), np.sin(theta + offset), 0.0])
+        rotation = Rotation.from_quat(agent_rotation)
+        direction_vector = rotation.apply(heading)
+        action = MoveTangentially(
+            agent_id=AGENT_ID,
+            distance=distance,
+            direction=cast("VectorXYZ", tuple(direction_vector)),
+        )
+
+        self.sim.step([action])
+        agent_state = self.sim.states[AGENT_ID]
+        agent_rot = Rotation.from_quat(qt.as_float_array(agent_state.rotation))
+
+        expected_pos = direction_vector * distance
+
+        np.testing.assert_allclose(
+            agent_state.position, expected_pos, atol=DEFAULT_TOLERANCE
+        )
+
+        # Invariant: MoveTangentially should not rotate the agent's orientation.
+        assert agent_rot.approx_equal(rotation), "MoveTangentially rotated the agent."

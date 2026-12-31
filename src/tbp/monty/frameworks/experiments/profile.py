@@ -91,12 +91,12 @@ class ProfileExperimentMixin:
         df = make_stats_df(pr)
         df.to_csv(self.profile_dir / filename)
 
-    def run_episode(self) -> None:
+    def try_run_episode(self) -> None:
         mode, epoch, episode = self.get_epoch_state()
         filename = f"profile-{mode}_epoch_{epoch}_episode_{episode}.csv"
         pr = cProfile.Profile()
         pr.enable()
-        super().run_episode()
+        super().try_run_episode()
         pr.disable()
         df = make_stats_df(pr)
         df.to_csv(self.profile_dir / filename)
@@ -121,7 +121,7 @@ class ProfileExperimentMixin:
 
     def close(self) -> None:
         # If wandb is in use, send tables to wandb
-        if len(self.wandb_handlers) > 0:
+        if self.logs_to_wandb:
             profile_path = Path(self.profile_dir)
             for csv in profile_path.glob("*.csv"):
                 df = pd.read_csv(csv)
