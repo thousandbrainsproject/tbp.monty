@@ -52,7 +52,8 @@ pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_ycb_v18}
 # v17 : MuJoCo shadow maps and MSAA disabled to match Habitat. From PR#1353
 # v18 : Retrained with the TLS surface normal fit through the centroid, using eigh. From PR#1354
 # v19 : Retrained with orthonormal surface normal and principal curvature directions. From PR#1370
-compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v19}
+# v20 : Retrained with attention system hard-filtering percepts PR#1363
+compositional_pretrained_dir: ${path.expanduser:${oc.env:MONTY_MODELS}/pretrained_compositional_objects_v20}
 
 # 14 unique rotations that give good views of the object. Same rotations used
 # for supervised pretraining.
