@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+from typing import Annotated, Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -43,3 +43,18 @@ class TelemetryEvent(TelemetrySchema):
 
     model_config = ConfigDict(extra="allow")
     """Allows adding extra attributes to the model."""
+
+    @classmethod
+    def from_payload(cls, kind: str, payload: BaseModel) -> Self:
+        """Creates an event that carries a Pydantic model as its data.
+
+        Subscribers can read the model from the event's ``event_payload`` attribute.
+
+        Args:
+            kind: Name that identifies this type of event.
+            payload: Model to carry.
+
+        Returns:
+            The event.
+        """
+        return cls(kind=kind, event_payload=payload)

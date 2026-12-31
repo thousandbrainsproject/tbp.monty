@@ -46,6 +46,7 @@ from tbp.monty.frameworks.models.graph_matching import MontyForGraphMatching
 from tbp.monty.frameworks.models.monty_base import MontyBase
 from tbp.monty.frameworks.utils.live_plotter import LivePlotter
 from tbp.monty.memento import Memento
+from tbp.monty.telemetry.learning_modules.tracker import LMTelemetryTracker
 
 __all__ = ["MontyExperiment"]
 
@@ -77,6 +78,7 @@ class MontyExperiment:
     env_interface: Interface | None
     show_sensor_output: bool
     live_plotter: LivePlotter
+    lm_tracker: LMTelemetryTracker
 
     _recreation_mode: bool
     _monty_cfg: DictConfig | None  # dehydrated Monty config
@@ -169,6 +171,7 @@ class MontyExperiment:
         self.load_environment_interfaces(config)
         self.init_monty_data_loggers(self.config["logging"])
         self.init_counters()
+        self.lm_tracker = LMTelemetryTracker()
 
     def init_env(self, env_init_func, env_init_args):
         self.env = env_init_func(**env_init_args)
@@ -489,6 +492,8 @@ class MontyExperiment:
 
         self.logger_handler.pre_episode(self.logger_args)
 
+        self.lm_tracker.clear()
+
         if self.show_sensor_output:
             self.live_plotter.initialize_online_plotting()
 
@@ -759,6 +764,8 @@ class MontyExperiment:
 
         # Close monty logging
         self.logger_handler.close(self.logger_args)
+
+        self.lm_tracker.unsubscribe()
 
         # Close python logging
         for handler in logger.handlers:
