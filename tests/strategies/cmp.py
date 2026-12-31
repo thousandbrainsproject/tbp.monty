@@ -150,6 +150,23 @@ def messages(
 
 
 @st.composite
+def messages_at(
+    draw: st.DrawFn,
+    locations: list[npt.NDArray[np.float64]],
+) -> list[Message]:
+    out = []
+    for location in locations:
+        out.append(
+            draw(
+                message(
+                    location_strategy=st.just(location),
+                )
+            )
+        )
+    return out
+
+
+@st.composite
 def goal(
     draw: st.DrawFn,
     location_strategy: st.SearchStrategy[npt.NDArray[np.float64] | None] | None = None,
