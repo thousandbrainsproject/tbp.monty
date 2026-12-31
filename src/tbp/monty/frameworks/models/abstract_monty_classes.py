@@ -66,6 +66,10 @@ class Observations(dict[AgentID, AgentObservations]):
 class RuntimeMonty(Protocol):
     """Runtime interface to Monty."""
 
+    def step_attention(self) -> None:
+        """Step the attention system prior to any filtering."""
+        ...
+
     def attention_filter_sm_percepts(self) -> None:
         """Filter sensor module percepts based on attention."""
         ...

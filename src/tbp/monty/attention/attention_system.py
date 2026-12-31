@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from tbp.monty.attention.decay import LinearWeightDecay, VoxelGridWeightDecay
-from tbp.monty.attention.goal_filter import GoalFilter, HardGoalFilter
+from tbp.monty.attention.filter import Filter, HardFilter, NoopFilter
 from tbp.monty.attention.merge import Union, VoxelGridMerge
 from tbp.monty.attention.telemetry import (
     AttentionSystemTelemetry,
@@ -40,6 +40,10 @@ class FilteredGoals:
 
 
 class AttentionSystem(Protocol):
+    def step(self) -> None:
+        """Steps the attention system prior to any filtering."""
+        ...
+
     def filter_sm_percepts(
         self, sm_percepts: dict[str, Message], regions: Sequence[AttentionRegion]
     ) -> dict[str, Message]:
@@ -81,6 +85,9 @@ class AttentionSystem(Protocol):
 
 
 class NoopAttentionSystem(AttentionSystem):
+    def step(self) -> None:
+        pass
+
     def filter_sm_percepts(
         self,
         sm_percepts: dict[str, Message],
@@ -111,8 +118,9 @@ class DefaultAttentionSystem(AttentionSystem):
     _weight_pooler: WeightPooler
     _decay: VoxelGridWeightDecay
     _merge: VoxelGridMerge
-    _goal_filter: GoalFilter
+    _goal_filter: Filter
     _grid: VoxelGrid
+    _percept_filter: Filter
 
     def __init__(
         self,
@@ -120,14 +128,18 @@ class DefaultAttentionSystem(AttentionSystem):
         weight_pooler: WeightPooler = negative_priority_max_pool,
         decay: VoxelGridWeightDecay | None = None,
         merge: VoxelGridMerge | None = None,
-        goal_filter: GoalFilter | None = None,
+        goal_filter: Filter | None = None,
+        percept_filter: Filter | None = None,
         telemetry: AttentionSystemTelemetry | None = None,
     ) -> None:
         self._voxel_size = voxel_size
         self._weight_pooler = weight_pooler
         self._decay = LinearWeightDecay() if decay is None else decay
         self._merge = Union() if merge is None else merge
-        self._goal_filter = HardGoalFilter() if goal_filter is None else goal_filter
+        self._goal_filter = HardFilter() if goal_filter is None else goal_filter
+        self._percept_filter = (
+            NoopFilter() if percept_filter is None else percept_filter
+        )
         self._grid = VoxelGrid.empty(self._voxel_size)
         self._telemetry = (
             NoopAttentionSystemTelemetry() if telemetry is None else telemetry
@@ -144,12 +156,32 @@ class DefaultAttentionSystem(AttentionSystem):
             return VoxelGrid.from_pandas(grid.voxel_size, data[~expiring])
         return grid
 
+    def step(self) -> None:
+        self._decay(self._grid)
+        self._grid = DefaultAttentionSystem.expire(self._grid)
+
     def filter_sm_percepts(
         self,
         sm_percepts: dict[str, Message],
-        regions: Sequence[AttentionRegion],  # noqa: ARG002
+        regions: Sequence[AttentionRegion],
     ) -> dict[str, Message]:
-        # TODO: Implement filtering percepts based on attention.
+        proposed_grid = self._voxelize_attention_regions(regions)
+        self._telemetry.proposed_grid(proposed_grid)
+
+        self._grid = self._merge(self._grid, proposed_grid)
+        self._telemetry.grid(self._grid)
+
+        sm_percepts_to_delete = []
+        for sm_id, sm_percept in sm_percepts.items():
+            filtered_percept = self._percept_filter(self._grid, [sm_percept])
+            if filtered_percept:
+                sm_percepts[sm_id] = filtered_percept[0]
+            else:
+                sm_percepts_to_delete.append(sm_id)
+
+        for sm_id in sm_percepts_to_delete:
+            del sm_percepts[sm_id]
+
         return sm_percepts
 
     def filter_goals(
@@ -160,8 +192,7 @@ class DefaultAttentionSystem(AttentionSystem):
     ) -> FilteredGoals:
         proposed_grid = self._voxelize_attention_regions(regions)
         self._telemetry.proposed_grid(proposed_grid)
-        self._decay(self._grid)
-        self._grid = DefaultAttentionSystem.expire(self._grid)
+
         self._grid = self._merge(self._grid, proposed_grid)
         self._telemetry.grid(self._grid)
 
