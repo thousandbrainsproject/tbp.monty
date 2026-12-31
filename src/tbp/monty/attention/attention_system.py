@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from tbp.monty.attention.decay import LinearWeightDecay, VoxelGridWeightDecay
-from tbp.monty.attention.filter import Filter, HardFilter
+from tbp.monty.attention.filter import Filter, HardFilter, NoopFilter
 from tbp.monty.attention.merge import Union, VoxelGridMerge
 from tbp.monty.attention.telemetry import (
     AttentionSystemTelemetry,
@@ -138,7 +138,7 @@ class DefaultAttentionSystem(AttentionSystem):
         self._merge = Union() if merge is None else merge
         self._goal_filter = HardFilter() if goal_filter is None else goal_filter
         self._percept_filter = (
-            HardFilter() if percept_filter is None else percept_filter
+            NoopFilter() if percept_filter is None else percept_filter
         )
         self._grid = VoxelGrid.empty(self._voxel_size)
         self._telemetry = (
