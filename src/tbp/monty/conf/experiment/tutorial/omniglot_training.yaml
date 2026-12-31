@@ -3,13 +3,13 @@
 defaults:
   - /monty: graph
   - /monty/motor_system: informed_random_walk_1
-  - /monty/learning_module: displacement_1lm
+  - /monty/learning_module: no_matching_displacement_1lm
   - /monty/sensor_module: camera_dist_omniglot_tutorial
   - /monty/connectivity: 1lm_1sm
   - /environment: two_d_data_omniglot
   - /env_interface: train_omniglot
   - /env_interface/transform: depthto3d_sensor1
-  - /termination: any1_train_steps_3_1000_tot6000
+  - /termination: max1000_tot6000
   - /logging: silent_warning_train
   - /telemetry: warning
 
@@ -21,6 +21,7 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
     logging:
       run_name: omniglot_training

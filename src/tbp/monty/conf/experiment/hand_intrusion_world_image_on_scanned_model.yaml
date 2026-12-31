@@ -9,7 +9,7 @@ defaults:
   - /environment: two_d_data_hand_intrusion
   - /env_interface: eval_worldimages
   - /env_interface/transform: none
-  - /termination: any1_any_mfgm_t3ecexp1000_t1000e500tot6000
+  - /termination: any1_min20_max500_tot6000
   - /logging: basic_warning_wandb_evidence_eval_runs
 
 experiment:
@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_numenta_lab_obj/pretrained/
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
     logging:
       run_name: hand_intrusion_world_image_on_scanned_model

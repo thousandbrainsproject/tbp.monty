@@ -175,10 +175,8 @@ class BasicGraphMatchingLogger(BaseMontyLogger):
             DETAILED={},
         )
 
-    def log_episode(
-        self, logger_args: LoggerArgs, output_dir: str, model: Monty
-    ) -> None:
-        mode = model.experiment_mode
+    def log_episode(self, logger_args: LoggerArgs, output_dir: str) -> None:
+        mode = logger_args.mode
         episode = (
             logger_args.train_episodes
             if mode is ExperimentMode.TRAIN
@@ -206,7 +204,7 @@ class BasicGraphMatchingLogger(BaseMontyLogger):
         self, logger_args: LoggerArgs, output_dir: str, model: Monty
     ) -> None:
         self.update_episode_data(logger_args, model)
-        self.log_episode(logger_args, output_dir, model)
+        self.log_episode(logger_args, output_dir)
 
     def update_episode_data(self, logger_args: LoggerArgs, model: Monty) -> None:
         """Run get_stats_per_lm and add to overall stats.
@@ -235,14 +233,16 @@ class BasicGraphMatchingLogger(BaseMontyLogger):
                 if lm.startswith("LM_"):
                     self.lms.append(lm)
 
-        mode = model.experiment_mode
+        mode = logger_args.mode
         episode = (
             logger_args.train_episodes
             if mode is ExperimentMode.TRAIN
             else logger_args.eval_episodes
         )
         actions = model.motor_system.action_sequence
-        logger_time = {k: v for k, v in logger_args.__dict__.items() if k != "target"}
+        logger_time = {
+            k: v for k, v in logger_args.__dict__.items() if k not in {"mode", "target"}
+        }
         self.data["BASIC"][f"{mode}_stats"][episode] = performance_dict
 
         self.update_overall_stats(
@@ -529,10 +529,8 @@ class DetailedGraphMatchingLogger(BasicGraphMatchingLogger):
         self.train_episodes_to_total = {}
         self.eval_episodes_to_total = {}
 
-    def log_episode(
-        self, logger_args: LoggerArgs, output_dir: str, model: Monty
-    ) -> None:
-        mode = model.experiment_mode
+    def log_episode(self, logger_args: LoggerArgs, output_dir: str) -> None:
+        mode = logger_args.mode
         episode = (
             logger_args.train_episodes
             if mode is ExperimentMode.TRAIN
@@ -552,7 +550,7 @@ class DetailedGraphMatchingLogger(BasicGraphMatchingLogger):
         self, logger_args: LoggerArgs, output_dir: str, model: Monty
     ) -> None:
         self.update_episode_data(logger_args, model)
-        self.log_episode(logger_args, output_dir, model)
+        self.log_episode(logger_args, output_dir)
 
     def update_episode_data(self, logger_args: LoggerArgs, model: Monty) -> None:
         """Add episode data to overall buffer_data dict.
@@ -577,7 +575,7 @@ class DetailedGraphMatchingLogger(BasicGraphMatchingLogger):
             lm_dict.update(lm.buffer.features)
             lm_dict.update({"displacements": lm.buffer.displacements})
             lm_dict.update(lm.buffer.stats)
-            lm_dict.update(mode=model.experiment_mode.value)
+            lm_dict.update(mode=logger_args.mode.value)
             lm_dict.update({"stepwise_targets_list": lm.stepwise_targets_list})
             buffer_data[f"LM_{i}"] = lm_dict  # NOTE: probably same for all LMs
 
@@ -623,10 +621,8 @@ class SelectiveEvidenceLogger(BasicGraphMatchingLogger):
         self.train_episodes_to_total = {}
         self.eval_episodes_to_total = {}
 
-    def log_episode(
-        self, logger_args: LoggerArgs, output_dir: str, model: Monty
-    ) -> None:
-        mode = model.experiment_mode
+    def log_episode(self, logger_args: LoggerArgs, output_dir: str) -> None:
+        mode = logger_args.mode
         episode = (
             logger_args.train_episodes
             if mode is ExperimentMode.TRAIN
@@ -646,7 +642,7 @@ class SelectiveEvidenceLogger(BasicGraphMatchingLogger):
         self, logger_args: LoggerArgs, output_dir: str, model: Monty
     ) -> None:
         self.update_episode_data(logger_args, model)
-        self.log_episode(logger_args, output_dir, model)
+        self.log_episode(logger_args, output_dir)
 
     def update_episode_data(self, logger_args: LoggerArgs, model: Monty) -> None:
         """Add episode data to overall buffer_data dict."""

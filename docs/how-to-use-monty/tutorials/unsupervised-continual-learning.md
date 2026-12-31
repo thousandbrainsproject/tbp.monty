@@ -45,7 +45,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: unsupervised
     do_eval: false
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}

@@ -110,14 +110,3 @@ class MontyForEvidenceGraphMatching(MontyForGraphMatching):
             vote = lm_state_votes
             combined_votes.append(vote)
         return combined_votes
-
-    def switch_to_exploratory_step(self):
-        """Switch to an exploratory step.
-
-        Also set MLH evidence high enough to generate output during exploration.
-        """
-        super().switch_to_exploratory_step()
-        # Make sure the new object ID is communicated to higher-level LMs during
-        # exploration.
-        for lm in self.learning_modules:
-            lm.current_mlh["evidence"] = lm.object_evidence_threshold + 1

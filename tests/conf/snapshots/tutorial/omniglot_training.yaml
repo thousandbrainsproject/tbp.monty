@@ -21,7 +21,7 @@ experiment:
               rotation_degrees: 1.0
       learning_modules:
         learning_module_0:
-          _target_: tbp.monty.frameworks.models.displacement_matching.DisplacementGraphLM
+          _target_: tbp.monty.experiment.learning_modules.no_matching.NoMatchingDisplacementGraphLM
           k: 5
           match_attribute: displacement
       sensor_modules:
@@ -89,11 +89,8 @@ experiment:
     recognition_strategy:
       _target_: tbp.monty.experiment.recognition_strategy.Any
       strategies:
-      - _target_: tbp.monty.experiment.recognition_strategy.StepLimit
-        min_train_steps: 3
-        num_exploring_steps: 1000
-        max_train_steps: 1000
-        max_eval_steps: 500
+      - _target_: tbp.monty.experiment.recognition_strategy.MaximumSteps
+        max_steps: 1000
       - _target_: tbp.monty.experiment.recognition_strategy.MaxTotalSteps
         max_total_steps: 6000
     logging:
@@ -125,7 +122,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
   _target_: tbp.monty.frameworks.experiments.pretraining_experiments.MontySupervisedObjectPretrainingExperiment
 episodes: all
 num_parallel: 16

@@ -25,8 +25,7 @@ class MontyObjectRecognitionExperiment(MontyExperiment):
     """Experiment customized for object-pose recognition with a single object.
 
     Adds additional logging of the target object and pose for each episode and
-    specific terminal states for object recognition. It also adds code for
-    handling a matching and an exploration phase during each episode when training.
+    specific terminal states for object recognition.
 
     Note that this experiment assumes a particular model configuration in order
     for the show_observations method to work: a zoomed-out "view_finder"

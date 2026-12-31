@@ -45,7 +45,12 @@ experiment:
     model_name_or_path: ''
     seed: 42
     show_sensor_output: false
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
+      learning_module_1: supervised
+      learning_module_2: supervised
+      learning_module_3: supervised
+      learning_module_4: supervised
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}
       run_name: dist_agent_5lm_2obj_train
@@ -126,7 +131,12 @@ experiment:
     python_log_level: DEBUG
     seed: 42
     show_sensor_output: false
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: frozen
+      learning_module_3: frozen
+      learning_module_4: frozen
     logging:
       output_dir: ${path.expanduser:"~/tbp/results/monty/projects"}
       run_name: dist_agent_5lm_2obj_eval

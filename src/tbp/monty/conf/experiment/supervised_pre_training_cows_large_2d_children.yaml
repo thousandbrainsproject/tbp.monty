@@ -3,14 +3,14 @@
 defaults:
   - /monty: evidencegraph
   - /monty/motor_system: naive_scan_1
-  - /monty/learning_module: evidence_3lm_heterarchy
+  - /monty/learning_module: evidence_3lm_heterarchy_learn_lm1
   - /monty/sensor_module: 3sm_2d3d_dist_raw0
   - /monty/connectivity: 3lm_3sm_heterarchy
   - /environment: mujoco_dist_agent_sensors3
   - /env_interface: train_cows_large_2d_children_predefined
   - /env_interface/positioning_procedures_train: getgoodview_viewfinder_patch0
   - /env_interface/transform: gaussianblur_depthto3d_sensor4
-  - /termination: any1_any_mfgm_t3e3exp1000_naivescan_fixed1_tot2000
+  - /termination: max1000_naivescan1_tot2000
   - /logging: silent_info_train
 
 experiment:
@@ -22,8 +22,10 @@ experiment:
     n_eval_epochs: 7
     model_name_or_path: ${constants.compositional_pretrained_dir}/supervised_pre_training_cows_3d_children/pretrained/
     seed: 42
-    supervised_lm_ids:
-      - learning_module_1
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: supervised
+      learning_module_2: frozen
     environment:
       env_init_args:
         data_path: ${path.expanduser:${oc.env:MONTY_DATA}/compositional_objects_1.4_mujoco}

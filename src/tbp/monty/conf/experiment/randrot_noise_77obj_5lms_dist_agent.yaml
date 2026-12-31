@@ -10,7 +10,7 @@ defaults:
   - /env_interface: eval_77obj_random
   - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0
   - /env_interface/transform: depthto3d_sensor6
-  - /termination: any3_any_mfgm_t3ecexp1000_t1000e500tot6000
+  - /termination: any3_min20_max500_tot6000
   - /logging: basic_warning_wandb_monty_runs
 
 experiment:
@@ -21,7 +21,12 @@ experiment:
     model_name_or_path: ${constants.pretrained_dir}/supervised_pre_training_5lms_all_objects/pretrained/
     n_eval_epochs: 1
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: frozen
+      learning_module_2: frozen
+      learning_module_3: frozen
+      learning_module_4: frozen
     python_log_level: DEBUG
     logging:
       run_name: randrot_noise_77obj_5lms_dist_agent

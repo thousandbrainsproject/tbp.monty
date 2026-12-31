@@ -27,7 +27,6 @@ class StepHook(Protocol):
         self: Self,
         ctx: RuntimeContext,
         monty: Monty,
-        supervised_lm_ids: list[str],
         step: int,
         observations: Observations,
         actions: list[Action],
@@ -47,7 +46,6 @@ class StepHook(Protocol):
         Args:
             ctx: The runtime context.
             monty: The Monty model.
-            supervised_lm_ids: The list of supervised learning module IDs.
             step: The current step.
             observations: The observations provided to the Monty model.
             actions: The actions output by the Monty model intended for the environment.
@@ -69,7 +67,6 @@ class NoOpStepHook(StepHook):
         self: Self,
         ctx: RuntimeContext,  # noqa: ARG002
         monty: Monty,  # noqa: ARG002
-        supervised_lm_ids: list[str],  # noqa: ARG002
         step: int,  # noqa: ARG002
         observations: Observations,  # noqa: ARG002
         actions: list[Action],

@@ -3,13 +3,13 @@
 defaults:
   - /monty: evidencegraph
   - /monty/motor_system: naive_scan_10
-  - /experiment/test/hierarchy/monty/learning_module: evidence_2lm
+  - /experiment/test/hierarchy/monty/learning_module: evidence_2lm_learn_lm1
   - /experiment/test/hierarchy/monty/sensor_module: 2sm_camera_dist
   - /experiment/test/hierarchy/monty/connectivity: 2lm_2sm
   - /experiment/test/hierarchy/environment: test_2lm_dist_transforms
   - /env_interface: test_train_2obj_predefined
   - /env_interface/transform: depthto3d_sensor3
-  - /termination: test_any2_any_mfgm_t3e3exp50_naivescan_fixed10_tot6000
+  - /termination: test_any2_min3_naivescan10_tot6000
   - /logging: silent_info_monty_runs
 
 experiment:
@@ -20,7 +20,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ''
     seed: 42
-    supervised_lm_ids:
-      - learning_module_1
+    lm_memory:
+      learning_module_0: frozen
+      learning_module_1: supervised
     logging:
       run_name: ""

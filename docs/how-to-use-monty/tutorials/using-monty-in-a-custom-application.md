@@ -149,7 +149,8 @@ experiment:
     n_eval_epochs: 3
     model_name_or_path: ""
     seed: 42
-    supervised_lm_ids: all
+    lm_memory:
+      learning_module_0: supervised
     logging:
       run_name: omniglot_training
 ```
@@ -214,7 +215,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ${path.expanduser:${oc.env:MONTY_MODELS}/my_trained_models/omniglot_training/pretrained/}
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     logging:
       run_name: omniglot_inference
 ```
@@ -289,7 +291,8 @@ experiment:
     n_eval_epochs: 1
     model_name_or_path: ${constants.pretrained_dir}/surf_agent_1lm_numenta_lab_obj/pretrained/
     seed: 42
-    supervised_lm_ids: []
+    lm_memory:
+      learning_module_0: frozen
     python_log_level: DEBUG
     logging:
       run_name: monty_meets_world_2dimage_inference
