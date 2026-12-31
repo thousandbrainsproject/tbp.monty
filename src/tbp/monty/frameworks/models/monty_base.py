@@ -265,6 +265,7 @@ class MontyBase(Monty):
             A sequence of actions to be executed by the motor system.
         """
         self.step_sensor_modules(ctx, observations, proprioceptive_state)
+        self.step_attention()
         self.attention_filter_sm_percepts()
 
         # This exists here to reproduce contemporary benchmark behavior. When this is
@@ -331,6 +332,9 @@ class MontyBase(Monty):
                 if sm_output.process_features_in_lm:
                     # Message contains features to be processed in LM
                     self._sm_percepts[sensor_module.sensor_module_id] = sm_output
+
+    def step_attention(self) -> None:
+        self._attention_system.step()
 
     def attention_filter_sm_percepts(self) -> None:
         regions = list(self._sm_regions.values())
