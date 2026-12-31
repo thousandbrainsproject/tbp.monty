@@ -939,7 +939,7 @@ class MostLikelyHypothesisTest(unittest.TestCase):
     def test_mlh_for_object_is_none_when_object_has_no_hypotheses(self) -> None:
         self.assertIsNone(self.lm.mlh_for_object("mug"))
 
-    def test_mlh_is_new_object_when_no_object_has_hypotheses(self) -> None:
+    def test_mlh_is_new_object0_when_no_object_has_hypotheses(self) -> None:
         self.lm.graph_memory = MagicMock()
         self.lm.graph_memory.get_memory_ids.return_value = ["mug"]
         self.lm.current_mlh = {**self.lm.current_mlh, "graph_id": "mug", "mlh_id": 2}
