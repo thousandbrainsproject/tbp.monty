@@ -98,10 +98,14 @@ class TheoreticalLimitLMLoggingMixin:
             for graph_id, hyp in self._hypotheses.items()
             if len(hyp.evidence)
         }
+        theoretical_limit = self._theoretical_limit_target_object_pose_error()
         stats["target_object_theoretical_limit"] = (
-            self._theoretical_limit_target_object_pose_error()
+            theoretical_limit if theoretical_limit is not None else -1
         )
-        stats["target_object_pose_error"] = self._mlh_target_object_pose_error()
+        target_object_pose_error = self._mlh_target_object_pose_error()
+        stats["target_object_pose_error"] = (
+            target_object_pose_error if target_object_pose_error is not None else -1
+        )
         hypotheses_updater_telemetry = self._hypotheses_updater_telemetry()
         if hypotheses_updater_telemetry:
             stats["hypotheses_updater_telemetry"] = hypotheses_updater_telemetry
@@ -160,7 +164,7 @@ class TheoreticalLimitLMLoggingMixin:
             ),
         )
 
-    def _theoretical_limit_target_object_pose_error(self) -> float:
+    def _theoretical_limit_target_object_pose_error(self) -> float | None:
         """Compute the theoretical minimum rotation error on the target object.
 
         This considers all possible hypotheses rotations on the target object
@@ -175,30 +179,36 @@ class TheoreticalLimitLMLoggingMixin:
         rotation) while the hypothesis is at a different location of the object.
 
         Returns:
-            The minimum achievable rotation error (in radians).
+            The minimum achievable rotation error (in radians), or None if the target
+            object has no hypotheses.
         """
         assert isinstance(self, EvidenceGraphLM)
 
         object_possible_poses = self._hypotheses[self.primary_target].poses
         if not len(object_possible_poses):
-            return -1
+            return None
 
         hyp_rotations = Rotation.from_matrix(object_possible_poses).inv()
 
         target_rotation = Rotation.from_quat(self.primary_target_rotation_quat)
         return compute_pose_error(hyp_rotations, target_rotation)
 
-    def _mlh_target_object_pose_error(self) -> float:
+    def _mlh_target_object_pose_error(self) -> float | None:
         """Compute the actual rotation error between predicted and target pose.
 
         This compares the most likely hypothesis pose (based on evidence) on the target
         object with the ground truth rotation of the target object.
 
         Returns:
-            The rotation error (in radians).
+            The rotation error (in radians), or None if the target object has no
+            hypotheses.
         """
         assert isinstance(self, EvidenceGraphLM)
 
-        obj_rotation = self.get_mlh_for_object(self.primary_target)["rotation"].inv()
+        mlh = self.mlh_for_object(self.primary_target)
+        if mlh is None:
+            return None
+
+        obj_rotation = mlh["rotation"].inv()
         target_rotation = Rotation.from_quat(self.primary_target_rotation_quat)
         return compute_pose_error(obj_rotation, target_rotation)
