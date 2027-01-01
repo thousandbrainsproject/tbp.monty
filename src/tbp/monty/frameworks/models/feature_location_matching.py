@@ -1,4 +1,4 @@
-# Copyright 2025-2026 Thousand Brains Project
+# Copyright 2025-2027 Thousand Brains Project
 # Copyright 2022-2024 Numenta Inc.
 #
 # Copyright may exist in Contributors' modifications
@@ -154,7 +154,7 @@ class FeatureGraphLM(GraphLM):
             region=region,
         )
 
-    def send_out_vote(self):
+    def send_out_vote(self) -> dict[str, Any] | None:
         """Send out list of objects that are not possible matches.
 
         By sending out the negative matches we avoid the problem that
@@ -163,8 +163,12 @@ class FeatureGraphLM(GraphLM):
         object so you all don't need to check that anymore).
 
         Returns:
-            List of objects that are not possible matches.
+            List of objects that are not possible matches, or None if the LM has not
+            received any input yet.
         """
+        if self.buffer.get_num_observations_on_object() < 1:
+            return None
+
         possible_matches = self.get_possible_matches()
         all_objects = self.get_all_known_object_ids()
         object_id_vote = {}

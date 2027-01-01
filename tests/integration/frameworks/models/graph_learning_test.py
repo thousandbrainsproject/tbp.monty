@@ -1,4 +1,4 @@
-# Copyright 2025-2026 Thousand Brains Project
+# Copyright 2025-2027 Thousand Brains Project
 # Copyright 2022-2024 Numenta Inc.
 #
 # Copyright may exist in Contributors' modifications
@@ -988,6 +988,7 @@ class GraphLearningTest(BaseGraphTest):
                     monty.step_attention()
                     monty.attention_filter_sm_percepts()
                     monty.path_integrate()
+                    monty.learning_modules_send(ctx)
                     for step_ in range(1):
                         is_first_step = step_ == 0
                         monty.learning_modules_receive(
